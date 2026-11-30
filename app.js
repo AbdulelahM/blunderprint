@@ -1501,7 +1501,9 @@ const an = {
       const p = ply0 + i, num = p % 2 === 0 ? `<span class="n">${p / 2 + 1}.</span>` : (i === 0 ? `<span class="n">${Math.floor(p / 2) + 1}…</span>` : '');
       return num + `<button type="button" data-i="${i + 1}" class="${this.idx === i + 1 ? 'on' : ''}">${esc(mv.san)}</button>`;
     }).join(' ') : '<span class="note">Make a move on the board, for either side.</span>';
-    const on = $('an-moves').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+    // Scroll only the move list, never the page (on phones scrollIntoView dragged the whole screen down).
+    const box = $('an-moves'), on = box.querySelector('.on');
+    if (on) { const top = on.offsetTop - box.offsetTop; if (top < box.scrollTop) box.scrollTop = top - 6; else if (top + on.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + on.offsetHeight - box.clientHeight + 6; }
     $('an-fen').value = this.fen();
     $('an-row').classList.toggle('off', !this.engineOn());
   },

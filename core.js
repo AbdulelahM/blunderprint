@@ -138,6 +138,14 @@ export class Engine {
     if (line === 'readyok' && !this.ready) { this.ready = true; this._ready(true); return; }
     const c = this.cur;
     if (!c) return;
+    if (c.multi && line.startsWith('info') && line.includes(' pv ')) {
+      const sc = line.match(/ score (cp|mate) (-?\d+)/), d = line.match(/ depth (\d+)/), k = line.match(/ multipv (\d+)/);
+      if (sc && d && !/ (lower|upper)bound/.test(line)) {
+        c.multi.set(k ? +k[1] : 1, { cp: sc[1] === 'cp' ? +sc[2] : null, mate: sc[1] === 'mate' ? +sc[2] : null, depth: +d[1], pv: line.split(' pv ')[1].trim().split(' ') });
+        if (c.onInfo) c.onInfo([...c.multi.entries()].sort((a, b) => a[0] - b[0]).map(x => x[1]));
+      }
+      return;
+    }
     if (line.startsWith('info') && line.includes(' pv ')) {
       const sc = line.match(/ score (cp|mate) (-?\d+)/);
       if (sc && !/ (lower|upper)bound/.test(line)) {
@@ -147,6 +155,7 @@ export class Engine {
     } else if (line.startsWith('bestmove')) {
       const best = line.split(' ')[1];
       this.cur = null;
+      if (c.multi) return c.resolve([...c.multi.entries()].sort((a, b) => a[0] - b[0]).map(x => x[1]));
       const info = c.info || { cp: 0, mate: null, pv: [] };
       c.resolve({ cp: info.cp, mate: info.mate, best: best && best !== '(none)' ? best : null, pv: info.pv });
     }
@@ -164,6 +173,8 @@ export class Engine {
     });
   }
   _strength(elo) {
+    if (this.mpv && this.mpv !== 1 && !this._multiNext) { this.send('setoption name MultiPV value 1'); this.mpv = 1; }
+    this._multiNext = false;
     if (this.limited === elo) return;
     this.limited = elo;
     if (elo == null) this.send('setoption name UCI_LimitStrength value false');
@@ -171,6 +182,18 @@ export class Engine {
   }
   // Full-strength evaluation from the side to move's point of view.
   analyse(fen, depth = 10) { return this._job(() => { this._strength(null); return this._go(fen, 'go depth ' + depth); }); }
+  // Several best lines at once (MultiPV), reported to onInfo as the search deepens. stop() ends it early.
+  lines(fen, { multipv = 3, depth = 24, onInfo = null } = {}) {
+    return this._job(() => {
+      this._multiNext = true; this._strength(null);
+      if (this.mpv !== multipv) { this.send('setoption name MultiPV value ' + multipv); this.mpv = multipv; }
+      return new Promise(resolve => {
+        this.cur = { resolve, info: null, multi: new Map(), onInfo };
+        this.send('position fen ' + fen); this.send('go depth ' + depth);
+      });
+    });
+  }
+  stop() { if (this.cur) this.send('stop'); }
   // Strength-limited move choice for the ghost.
   play(fen, elo, movetime = 250) { return this._job(() => { this._strength(elo); return this._go(fen, 'go movetime ' + movetime); }); }
 }

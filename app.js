@@ -1,6 +1,7 @@
 // Kish app (formerly Blunderprint). Built from tools/parts/*.js by tools/build.py; edit the parts, not site/app.js.
 import * as C from './core.js';
 import * as SY from './sync.js';
+import { PIECE_SETS } from './pieces.js';
 const { Chess } = C;
 
 /* ---------- tiny helpers ---------- */
@@ -10,6 +11,27 @@ const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
 const mmss = s => { s = Math.max(0, s); const m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ':' + String(r).padStart(2, '0'); };
 const clockText = s => s < 20 ? mmss(s) + '.' + Math.floor((Math.max(0, s) % 1) * 10) : mmss(s);
 const MINUS = '−';
+
+/* ---------- look: piece set and board colours (kept for the whole device, not per profile) ---------- */
+const BOARD_THEMES = {
+  green: ['Green', '#ebecd0', '#739552'], walnut: ['Walnut', '#f0d9b5', '#b58863'], ocean: ['Ocean', '#dee3e6', '#8ca2ad'],
+  slate: ['Slate', '#e3e5e8', '#7d8796'], teal: ['Teal', '#efe6d2', '#4f8a8b'], rose: ['Rose', '#f3e4dc', '#c27c6a'],
+};
+const PIECE_STYLES = { maestro: ['Maestro', 'Soft shading'], classic: ['Classic', 'The original look'], merida: ['Merida', 'Tournament style'] };
+const look = {
+  get() {
+    let o = {}; try { o = JSON.parse(localStorage.getItem('kish:look') || '{}'); } catch (e) {}
+    return { pieces: PIECE_STYLES[o.pieces] ? o.pieces : 'maestro', board: BOARD_THEMES[o.board] ? o.board : 'green' };
+  },
+  set(part) { const o = { ...this.get(), ...part }; try { localStorage.setItem('kish:look', JSON.stringify(o)); } catch (e) {} this.apply(); },
+  apply() {
+    const l = this.get(), sp = document.getElementById('piece-sprite');
+    if (sp && (sp.dataset.set || 'maestro') !== l.pieces) { sp.querySelector('defs').innerHTML = PIECE_SETS[l.pieces]; sp.dataset.set = l.pieces; }
+    const t = BOARD_THEMES[l.board];
+    document.documentElement.style.setProperty('--sq-light', t[1]); document.documentElement.style.setProperty('--sq-dark', t[2]);
+  },
+};
+look.apply();
 const signed = (v, d = 1) => (v > 0 ? '+' : v < 0 ? MINUS : '') + Math.abs(v).toFixed(d);
 const plural = (n, w, ws = w + 's') => `${n} ${n === 1 ? w : ws}`;
 const usDate = d => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${+m[2]}/${+m[3]}/${m[1]}` : (d || '?'); };
@@ -522,8 +544,15 @@ async function loadProfile(pid) {
   if (!p) return;
   st.pid = pid; st.p = p; saveProfiles();
   st.user = p.username; st.tc = p.tc || 'all'; st.target = p.target || 100;
-  const text = (await idb.get('pgn:' + pid)) || '';
-  st.all = text ? C.parsePgn(text).filter(g => C.userColor(g, st.user)) : [];
+  // Replaying every move of every game is the slowest part of opening the app, so the processed games
+  // are kept too. The PGN text stays the source of truth; the cache is rebuilt from it when missing.
+  const cache = await idb.get('games:' + pid);
+  if (cache && cache.v === GAMES_CACHE_V && cache.user === st.user && Array.isArray(cache.games)) st.all = cache.games;
+  else {
+    const text = (await idb.get('pgn:' + pid)) || '';
+    st.all = text ? C.parsePgn(text).filter(g => C.userColor(g, st.user)) : [];
+    idb.set('games:' + pid, { v: GAMES_CACHE_V, user: st.user, games: st.all });
+  }
   st.evals = (await idb.get('evals:' + pid)) || {};
   st.prog = pls.get('prog', {});
   renderHeader();
@@ -534,6 +563,7 @@ async function loadProfile(pid) {
   runAnalysis();
 }
 
+const GAMES_CACHE_V = 1;
 // Merge freshly downloaded PGN text into the profile. Returns how many games were new.
 async function mergeGames(text) {
   const fresh = C.parsePgn(text).filter(g => C.userColor(g, st.user));
@@ -543,6 +573,7 @@ async function mergeGames(text) {
   const all = st.all.concat(added).sort((a, b) => b.ts - a.ts).slice(0, st.p.max || 300);
   st.all = all;
   await idb.set('pgn:' + st.pid, all.map(g => g.raw).join('\n\n'));
+  await idb.set('games:' + st.pid, { v: GAMES_CACHE_V, user: st.user, games: all });
   const ts = all.reduce((m, g) => Math.max(m, g.ts || 0), 0);
   if (ts) st.p.lastTs = Math.max(st.p.lastTs || 0, ts);
   saveProfiles();
@@ -1255,6 +1286,7 @@ const hv = {
     $('h-tc').onchange = e => { this.tc = e.target.value; this.shown = 40; this.renderList(); };
     $('h-more').onclick = () => { this.shown += 40; this.renderList(); };
     $('h-back').onclick = () => this.close();
+    $('h-analyse').onclick = () => { const g = st.byId[this.gid]; if (g) an.openGame(g, this.stage.vari.length ? this.stage.idx : this.stage.idx); };
     $('h-list').onclick = e => { const b = e.target.closest('[data-g]'); if (b) this.open(b.dataset.g); };
     $('h-moves').onclick = e => { const b = e.target.closest('[data-i]'); if (b) this.stage.goto(+b.dataset.i); };
   },
@@ -1372,6 +1404,302 @@ const hv = {
   },
 };
 
+
+/* ---------- Analyse: free board, engine lines, saved boards ---------- */
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const devGet = (k, d) => { try { const v = localStorage.getItem('kish:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
+const devSet = (k, v) => { try { localStorage.setItem('kish:' + k, JSON.stringify(v)); } catch (e) {} };
+
+const an = {
+  board: null, start: START_FEN, moves: [], idx: 0, orient: 'w', tok: 0, lines: [], depth: 0, raf: 0, starting: null,
+  init() {
+    this.board = new Board($('an-board'));
+    this.board.onMove = m => this.move(m);
+    $('an-nav').onclick = e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) this.act(b.dataset.a); };
+    $('an-moves').onclick = e => { const b = e.target.closest('[data-i]'); if (b) this.goto(+b.dataset.i); };
+    $('an-lines').onclick = e => { const b = e.target.closest('[data-l]'); if (b) this.playLine(+b.dataset.l); };
+    $('an-eng').checked = devGet('an-engine', true);
+    $('an-eng').onchange = e => { devSet('an-engine', e.target.checked); this.show(); };
+    $('an-new').onclick = () => { this.load({ start: START_FEN, moves: [], idx: 0, orient: 'w' }); this.note('', ''); };
+    $('an-setup').onclick = () => ed.open(this.fen(), { orient: this.orient });
+    $('an-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) this.importImage(f); };
+    $('an-import').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('an-file').click(); } };
+    $('an-save').onclick = () => this.save();
+    $('an-name').onkeydown = e => { if (e.key === 'Enter') this.save(); };
+    $('an-saved').onclick = e => {
+      const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]');
+      if (o) { const b = this.saved().find(x => x.id === o.dataset.open); if (b) { this.load(b); $('an-name').value = b.name; this.note('good', `Opened <strong>${esc(b.name)}</strong>.`); } }
+      if (d) {
+        if (d.dataset.armed) { devSet('boards', this.saved().filter(x => x.id !== d.dataset.del)); this.renderSaved(); }
+        else { d.dataset.armed = '1'; d.textContent = 'Sure?'; }
+      }
+    };
+    $('an-fen-go').onclick = () => {
+      const f = $('an-fen').value.trim();
+      try { new Chess(f); this.load({ start: f, moves: [], idx: 0, orient: f.split(' ')[1] || 'w' }); this.note('', ''); }
+      catch (e) { this.note('bad', 'That position code is not valid.'); }
+    };
+    // paste a screenshot straight in while the Analyse tab is open
+    document.addEventListener('paste', e => {
+      if (currentTab() !== 'analyse' || e.target.closest('input, textarea')) return;
+      const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+      if (it) { e.preventDefault(); this.importImage(it.getAsFile()); }
+    });
+    document.addEventListener('keydown', e => {
+      if (currentTab() !== 'analyse' || !$('an-edit').hidden || e.target.closest('input, textarea, select')) return;
+      const k = { ArrowLeft: 'prev', ArrowRight: 'next', ArrowUp: 'first', ArrowDown: 'last' }[e.key];
+      if (k) { e.preventDefault(); this.act(k); }
+    });
+    const cur = devGet('an-current', null);
+    if (cur) this.load(cur, true); else this.load({ start: START_FEN, moves: [], idx: 0, orient: 'w' }, true);
+    this.renderSaved();
+  },
+  note(cls, html) { const el = $('an-fb'); el.className = 'fb ' + cls; el.innerHTML = html; el.hidden = !html; },
+  fen(i = this.idx) { return i === 0 ? this.start : this.moves[i - 1].fen; },
+  // Restore a board from its start position and a list of moves (uci), as saved.
+  load(b, quiet) {
+    this.start = b.start || START_FEN; this.orient = b.orient || 'w'; this.moves = [];
+    const c = new Chess(this.start);
+    for (const u of b.moves || []) {
+      let mv; try { mv = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { break; }
+      this.moves.push({ san: mv.san, uci: u, from: mv.from, to: mv.to, fen: c.fen() });
+    }
+    this.idx = Math.max(0, Math.min(this.moves.length, b.idx ?? this.moves.length));
+    if (!quiet) this.show(); else this.drawStatic();
+  },
+  // Open one of your games here, at a given move.
+  openGame(g, ply) {
+    this.load({ start: g.fens[0], moves: g.moves.map(m => m.uci), idx: ply, orient: C.userColor(g, st.user) || 'w' }, true);
+    $('an-name').value = '';
+    this.note('', `From your game vs ${esc(oppOf(g, C.userColor(g, st.user)).name)}, ${shortDate(g.date)}. Move freely; the game stays as it was.`);
+    location.hash = '#analyse';
+  },
+  remember() { devSet('an-current', { start: this.start, moves: this.moves.map(m => m.uci), idx: this.idx, orient: this.orient }); },
+  move(m) {
+    const c = new Chess(this.fen()); let mv;
+    try { mv = c.move(m); } catch (e) { return this.board.render(); }
+    const uci = mv.from + mv.to + (mv.promotion || '');
+    if (this.moves[this.idx] && this.moves[this.idx].uci === uci) this.idx++;
+    else { this.moves = this.moves.slice(0, this.idx); this.moves.push({ san: mv.san, uci, from: mv.from, to: mv.to, fen: c.fen() }); this.idx++; }
+    this.show();
+  },
+  goto(i) { this.idx = Math.max(0, Math.min(this.moves.length, i)); this.show(); },
+  act(a) {
+    if (a === 'first') this.goto(0); else if (a === 'prev') this.goto(this.idx - 1);
+    else if (a === 'next') this.goto(this.idx + 1); else if (a === 'last') this.goto(this.moves.length);
+    else if (a === 'flip') { this.orient = this.orient === 'w' ? 'b' : 'w'; this.show(); }
+  },
+  engineOn() { return $('an-eng').checked; },
+  drawStatic() {
+    const m = this.moves[this.idx - 1], best = this.engineOn() && this.lines[0] && this.lines[0].fen === this.fen() ? this.lines[0].pv[0] : null;
+    this.board.set(this.fen(), { orient: this.orient, movable: true, last: m ? [m.from, m.to] : null, arrow: best ? [best.slice(0, 2), best.slice(2, 4)] : null });
+    const set = (a, dis) => { $('an-nav').querySelector(`[data-a="${a}"]`).disabled = dis; };
+    set('first', this.idx === 0); set('prev', this.idx === 0); set('next', this.idx >= this.moves.length); set('last', this.idx >= this.moves.length);
+    // move list
+    const ply0 = (+this.start.split(' ')[5] - 1) * 2 + (this.start.split(' ')[1] === 'b' ? 1 : 0);
+    $('an-moves').innerHTML = this.moves.length ? this.moves.map((mv, i) => {
+      const p = ply0 + i, num = p % 2 === 0 ? `<span class="n">${p / 2 + 1}.</span>` : (i === 0 ? `<span class="n">${Math.floor(p / 2) + 1}…</span>` : '');
+      return num + `<button type="button" data-i="${i + 1}" class="${this.idx === i + 1 ? 'on' : ''}">${esc(mv.san)}</button>`;
+    }).join(' ') : '<span class="note">Make a move on the board, for either side.</span>';
+    const on = $('an-moves').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+    $('an-fen').value = this.fen();
+    $('an-row').classList.toggle('off', !this.engineOn());
+  },
+  show() { this.drawStatic(); this.remember(); this.analyse(); },
+  // Engine: its own Stockfish, three lines at once, deepening until the position changes.
+  async analyse() {
+    const tok = ++this.tok, fen = this.fen();
+    if (!this.engineOn()) { if (st.engX) st.engX.stop(); $('an-lines').innerHTML = '<div class="note">Engine hidden. Think for yourself first.</div>'; $('an-depth').textContent = ''; return; }
+    const term = C.terminalEval(fen);
+    if (term) {
+      if (st.engX) st.engX.stop();
+      this.lines = []; $('an-depth').textContent = '';
+      $('an-lines').innerHTML = `<div class="note">${term.lost ? 'Checkmate.' : 'Draw: no legal moves.'}</div>`;
+      this.bar(term.lost ? { mate: -1, cp: null, over: true } : { cp: 0, mate: null, over: true }, fen);
+      return;
+    }
+    if (!st.engX) {
+      $('an-lines').innerHTML = '<div class="note">Starting the engine…</div>';
+      if (!this.starting) this.starting = makeEngine().then(e => { st.engX = e; return e; });
+      await this.starting;
+      if (!st.engX) { $('an-lines').innerHTML = '<div class="note">The engine could not start on this device.</div>'; return; }
+      if (tok !== this.tok) return;
+    }
+    st.engX.stop();
+    $('an-depth').textContent = '';
+    st.engX.lines(fen, { multipv: 3, depth: 24, onInfo: ls => {
+      if (tok !== this.tok) { st.engX.stop(); return; }   // an older search that is still running: end it
+      this.lines = ls.map(l => ({ ...l, fen }));
+      cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(() => this.renderLines(tok));
+    } }).then(() => { if (tok === this.tok) this.renderLines(tok, true); });
+  },
+  renderLines(tok, done) {
+    if (tok !== this.tok || !this.lines.length) return;
+    const fen = this.fen(), stm = fen.split(' ')[1], d = Math.min(...this.lines.map(l => l.depth));
+    $('an-depth').textContent = `depth ${d}${done ? '' : '…'}`;
+    $('an-lines').innerHTML = this.lines.map((l, i) => {
+      const white = l.mate != null ? (l.mate > 0) === (stm === 'w') : (stm === 'w' ? l.cp : -l.cp) >= 0;
+      const score = l.mate != null ? '#' + Math.abs(l.mate) : ((stm === 'w' ? l.cp : -l.cp) / 100 >= 0 ? '+' : MINUS) + Math.abs((stm === 'w' ? l.cp : -l.cp) / 100).toFixed(2);
+      return `<button type="button" class="anline" data-l="${i}" title="Play the first move of this line"><b class="${white ? 'w' : 'bk'}">${score}</b><span>${esc(this.sanLine(fen, l.pv.slice(0, 12)))}</span></button>`;
+    }).join('');
+    this.bar(this.lines[0], fen);
+    // best-move arrow, unless a piece is being dragged right now
+    if (!this.board.drag && this.board.fen === fen) { const b = this.lines[0].pv[0]; this.board.arrow = b ? [b.slice(0, 2), b.slice(2, 4)] : null; this.board.render(); }
+  },
+  sanLine(fen, pv) {
+    const c = new Chess(fen), out = []; let ply = (+fen.split(' ')[5] - 1) * 2 + (fen.split(' ')[1] === 'b' ? 1 : 0);
+    for (const u of pv) {
+      let mv; try { mv = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch (e) { break; }
+      out.push((ply % 2 === 0 ? (ply / 2 + 1) + '. ' : (out.length === 0 ? Math.floor(ply / 2) + 1 + '… ' : '')) + mv.san); ply++;
+    }
+    return out.join(' ');
+  },
+  bar(e, fen) {
+    const bar = $('an-bar'), lab = bar.querySelector('b'), i = bar.querySelector('i');
+    const stm = fen.split(' ')[1], w = C.winPct(e), white = stm === 'w' ? w : 100 - w;
+    i.style.height = white.toFixed(1) + '%'; i.style.top = this.orient === 'w' ? 'auto' : '0'; i.style.bottom = this.orient === 'w' ? '0' : 'auto';
+    let txt, whiteLeads;
+    if (e.over) { whiteLeads = e.mate != null ? stm === 'b' : true; txt = e.mate != null ? (whiteLeads ? '1-0' : '0-1') : '½'; }
+    else if (e.mate != null) { whiteLeads = (e.mate > 0) === (stm === 'w'); txt = 'M' + Math.abs(e.mate); }
+    else { const cp = (stm === 'w' ? e.cp : -e.cp) / 100; whiteLeads = cp >= 0; txt = (whiteLeads ? '+' : MINUS) + (Math.abs(cp) >= 10 ? Math.abs(cp).toFixed(0) : Math.abs(cp).toFixed(1)); }
+    lab.textContent = txt; lab.className = (whiteLeads ? 'onw ' : 'onb ') + (whiteLeads === (this.orient === 'w') ? 'bot' : 'top');
+  },
+  playLine(i) { const l = this.lines[i]; if (l && l.fen === this.fen() && l.pv[0]) this.move({ from: l.pv[0].slice(0, 2), to: l.pv[0].slice(2, 4), promotion: l.pv[0][4] }); },
+  // Saved boards are kept on this device, for every profile.
+  saved() { return devGet('boards', []); },
+  save() {
+    const name = $('an-name').value.trim();
+    if (!name) { $('an-name').focus(); return this.note('warn', 'Give the board a name first.'); }
+    const list = this.saved().filter(b => b.name.toLowerCase() !== name.toLowerCase());
+    list.unshift({ id: 'b' + Date.now().toString(36), name, start: this.start, moves: this.moves.map(m => m.uci), idx: this.idx, orient: this.orient, at: Date.now() });
+    devSet('boards', list.slice(0, 200)); this.renderSaved();
+    this.note('good', `Saved as <strong>${esc(name)}</strong>.`);
+  },
+  renderSaved() {
+    const list = this.saved();
+    $('an-saved').innerHTML = list.length ? list.map(b => `<div class="ansv"><b>${esc(b.name)}</b><span>${b.moves.length ? plural(b.moves.length, 'move') : 'position'} · ${new Date(b.at).toLocaleDateString()}</span>` +
+      `<button class="btn quiet" type="button" data-open="${b.id}">Open</button><button class="btn quiet" type="button" data-del="${b.id}" aria-label="Delete ${esc(b.name)}">✕</button></div>`).join('')
+      : '<div class="note">Saved boards show up here.</div>';
+  },
+  onShow() { if (!this.shown) { this.shown = true; this.show(); } else this.analyse(); },
+  onHide() { if (st.engX) { this.tok++; st.engX.stop(); } },
+  async importImage(file) {
+    this.note('', 'Reading the screenshot…');
+    try {
+      const R = await import('./recog.js');
+      const res = await R.readPosition(file);
+      if (!res.found) return this.note('bad', 'Could not find a chessboard in that picture. Try a screenshot where the whole board is visible and not at an angle, or set the position up by hand.');
+      this.note('', '');
+      ed.open(null, { board: res.board, flags: res.flags, turn: res.turn, orient: res.flipped ? 'b' : 'w', fromImage: true });
+    } catch (e) { this.note('bad', 'Could not read that picture. Set the position up by hand instead.'); }
+  },
+};
+
+/* ---------- position editor ---------- */
+const ed = {
+  grid: null, tool: null, sel: null, turn: 'w', castle: '', orient: 'w', flags: new Set(),
+  init() {
+    const pal = c => [...'kqrbnp'].map(t => `<button type="button" data-tool="${c}${t}" aria-label="${c === 'w' ? 'White' : 'Black'} ${({ k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' })[t]}"><svg viewBox="0 0 40 40"><use href="#${c}${t}"/></svg></button>`).join('');
+    $('ed-pal-top').innerHTML = pal('b') + '<button type="button" data-tool="x" aria-label="Eraser">✕<br>erase</button><button type="button" data-tool="" aria-label="Move pieces">✋<br>move</button>';
+    $('ed-pal-bot').innerHTML = pal('w') + '<button type="button" data-tool="x" aria-label="Eraser">✕<br>erase</button><button type="button" data-tool="" aria-label="Move pieces">✋<br>move</button>';
+    $('ed-pal-top').dataset.c = 'b'; $('ed-pal-bot').dataset.c = 'w';
+    for (const id of ['ed-pal-top', 'ed-pal-bot']) $(id).onclick = e => { const b = e.target.closest('[data-tool]'); if (b) { this.tool = b.dataset.tool || null; this.sel = null; this.render(); } };
+    $('ed-board').onclick = e => { const s = e.target.closest('[data-sq]'); if (s) this.tap(s.dataset.sq); };
+    $('ed-turn').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { this.turn = b.dataset.t; this.render(); } };
+    $('ed-castle').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const c = b.dataset.c; this.castle = this.castle.includes(c) ? this.castle.replace(c, '') : this.castle + c; this.render(); };
+    $('ed-start').onclick = () => { this.fromFen(START_FEN); this.flags.clear(); this.render(); };
+    $('ed-clear').onclick = () => { this.grid = Array.from({ length: 8 }, () => Array(8).fill(null)); this.castle = ''; this.flags.clear(); this.render(); };
+    $('ed-flip').onclick = () => { this.orient = this.orient === 'w' ? 'b' : 'w'; this.render(); };
+    $('ed-cancel').onclick = () => this.close();
+    $('ed-done').onclick = () => this.done();
+  },
+  // grid[r][f]: r = 0 is rank 8; pieces as 'wk', 'bq', ... like the sprite ids
+  fromFen(fen) {
+    const [rows, turn, castle] = fen.split(' ');
+    this.grid = rows.split('/').map(r => { const row = []; for (const ch of r) { if (/\d/.test(ch)) for (let k = 0; k < +ch; k++) row.push(null); else row.push((ch === ch.toUpperCase() ? 'w' : 'b') + ch.toLowerCase()); } return row; });
+    this.turn = turn || 'w'; this.castle = castle && castle !== '-' ? castle : '';
+  },
+  toFen() {
+    const rows = this.grid.map(row => { let s = '', n = 0; for (const p of row) { if (!p) { n++; continue; } if (n) { s += n; n = 0; } s += p[0] === 'w' ? p[1].toUpperCase() : p[1]; } return s + (n || ''); });
+    const at = sq => this.grid[8 - +sq[1]][FILES.indexOf(sq[0])];
+    // keep only castling rights that still make sense (king and rook on their starting squares)
+    const ok = { K: at('e1') === 'wk' && at('h1') === 'wr', Q: at('e1') === 'wk' && at('a1') === 'wr', k: at('e8') === 'bk' && at('h8') === 'br', q: at('e8') === 'bk' && at('a8') === 'br' };
+    const cs = 'KQkq'.split('').filter(c => this.castle.includes(c) && ok[c]).join('') || '-';
+    return `${rows.join('/')} ${this.turn} ${cs} - 0 1`;
+  },
+  open(fen, o = {}) {
+    if (o.board) { this.grid = o.board.map(r => r.slice()); this.turn = o.turn || 'w'; this.castle = 'KQkq'; }
+    else this.fromFen(fen || START_FEN);
+    this.flags = new Set(o.flags || []); this.orient = o.orient || 'w'; this.tool = null; this.sel = null;
+    $('an-main').hidden = true; $('an-edit').hidden = false; $('an-fb').hidden = true;
+    let msg = '';
+    if (o.fromImage) {
+      msg = 'Here is what I read from the screenshot. ';
+      msg += this.flags.size ? `Check the <strong>${plural(this.flags.size, 'outlined square')}</strong>: I was not sure about ${this.flags.size === 1 ? 'it' : 'them'}. ` : 'Have a quick look that every piece is right. ';
+      msg += o.turn ? `It looks like <strong>${o.turn === 'w' ? 'White' : 'Black'}</strong> is to move.` : 'Choose who is to move: the picture does not say.';
+    }
+    this.fb(o.fromImage ? (this.flags.size ? 'warn' : 'good') : '', msg);
+    this.render(); window.scrollTo(0, 0);
+  },
+  fb(cls, html) { const el = $('ed-fb'); el.className = 'fb ' + cls; el.innerHTML = html; el.hidden = !html; },
+  close() { $('an-edit').hidden = true; $('an-main').hidden = false; an.drawStatic(); an.analyse(); },
+  tap(sq) {
+    const r = 8 - +sq[1], f = FILES.indexOf(sq[0]), cur = this.grid[r][f];
+    this.flags.delete(sq);
+    if (this.tool === 'x') this.grid[r][f] = null;
+    else if (this.tool) this.grid[r][f] = cur === this.tool ? null : this.tool;
+    else if (this.sel) {
+      if (this.sel !== sq) { const sr = 8 - +this.sel[1], sf = FILES.indexOf(this.sel[0]); this.grid[r][f] = this.grid[sr][sf]; this.grid[sr][sf] = null; this.flags.delete(this.sel); }
+      this.sel = null;
+    } else if (cur) this.sel = sq;
+    this.render();
+  },
+  render() {
+    let h = '';
+    for (let i = 0; i < 64; i++) {
+      const vr = i >> 3, vf = i & 7, r = this.orient === 'w' ? vr : 7 - vr, f = this.orient === 'w' ? vf : 7 - vf, sq = FILES[f] + (8 - r), p = this.grid[r][f];
+      h += `<div class="sq ${(r + f) % 2 ? 'd' : 'l'}${this.sel === sq ? ' sel' : ''}${this.flags.has(sq) ? ' flag' : ''}" data-sq="${sq}">` +
+        (vf === 0 ? `<span class="co r">${8 - r}</span>` : '') + (vr === 7 ? `<span class="co f">${FILES[f]}</span>` : '') +
+        (p ? `<svg class="pc" viewBox="0 0 40 40"><use href="#${p}"/></svg>` : '') + '</div>';
+    }
+    $('ed-board').innerHTML = h;
+    // palettes: the side nearer the board's bottom gets that colour's pieces
+    const [top, bot] = this.orient === 'w' ? ['b', 'w'] : ['w', 'b'];
+    if ($('ed-pal-top').dataset.c !== top) {
+      const swap = $('ed-pal-top').innerHTML; $('ed-pal-top').innerHTML = $('ed-pal-bot').innerHTML; $('ed-pal-bot').innerHTML = swap;
+      $('ed-pal-top').dataset.c = top; $('ed-pal-bot').dataset.c = bot;
+    }
+    document.querySelectorAll('.edpal [data-tool]').forEach(b => b.classList.toggle('on', (b.dataset.tool || null) === this.tool));
+    document.querySelectorAll('#ed-turn [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === this.turn));
+    document.querySelectorAll('#ed-castle [data-c]').forEach(b => b.classList.toggle('on', this.castle.includes(b.dataset.c)));
+  },
+  check() {
+    let wk = 0, bk = 0, wn = 0, bn = 0, wp = 0, bp = 0;
+    for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+      const p = this.grid[r][f]; if (!p) continue;
+      if (p === 'wk') wk++; if (p === 'bk') bk++; if (p[0] === 'w') wn++; else bn++;
+      if (p[1] === 'p') { if (p[0] === 'w') wp++; else bp++; if (r === 0 || r === 7) return 'Pawns cannot stand on the first or last rank.'; }
+    }
+    if (wk !== 1 || bk !== 1) return 'Each side needs exactly one king.';
+    if (wn > 16 || bn > 16 || wp > 8 || bp > 8) return 'Too many pieces for one side.';
+    const fen = this.toFen();
+    try {
+      // the side that is not to move must not be in check
+      const other = new Chess(fen.replace(` ${this.turn} `, ` ${this.turn === 'w' ? 'b' : 'w'} `).replace(/ [KQkq-]+ - /, ' - - '));
+      if (other.isCheck()) return `${this.turn === 'w' ? 'Black' : 'White'} is in check, so it cannot be ${this.turn === 'w' ? 'White' : 'Black'}'s turn.`;
+      new Chess(fen);
+    } catch (e) { return 'That position is not legal.'; }
+    return null;
+  },
+  done() {
+    const err = this.check();
+    if (err) return this.fb('bad', err);
+    const fen = this.toFen();
+    an.load({ start: fen, moves: [], idx: 0, orient: this.orient }, true);
+    $('an-name').value = '';
+    this.close();
+  },
+};
 
 /* ---------- Stats ---------- */
 function bars(rows, { hot = true } = {}) {
@@ -1758,7 +2086,26 @@ function fillSettings() {
   $('s-delete').textContent = 'Delete profile'; delete $('s-delete').dataset.armed;
 }
 function smsg(cls, html) { const el = $('s-msg'); el.className = 'fb setmsg ' + cls; el.innerHTML = html; }
+// Pieces and board colours. The preview board shows a normal middlegame so every piece type is visible.
+let lookBoard = null;
+function renderLook() {
+  const l = look.get();
+  $('look-pieces').innerHTML = Object.entries(PIECE_STYLES).map(([k, [n, sub]]) => `<button type="button" class="ps${l.pieces === k ? ' on' : ''}" data-pieces="${k}" aria-pressed="${l.pieces === k}">` +
+    `<span class="pv">${['wk', 'wq', 'bn', 'bp'].map(p => `<i data-p="${p}"></i>`).join('')}</span><b>${n}</b><span>${sub}</span></button>`).join('');
+  // Each card previews its own set: draw that set's pieces into a private sprite so the ids do not clash.
+  $('look-pieces').querySelectorAll('[data-pieces]').forEach(btn => {
+    const set = btn.dataset.pieces, holder = document.createElement('div');
+    holder.innerHTML = `<svg width="0" height="0" style="position:absolute">${PIECE_SETS[set].replace(/id="([wb][kqrbnp])"/g, `id="pv-${set}-$1"`)}</svg>`;
+    btn.querySelectorAll('[data-p]').forEach(i => { const el = holder.querySelector('#pv-' + set + '-' + i.dataset.p); i.innerHTML = `<svg viewBox="0 0 40 40">${el ? el.outerHTML.replace(/\sid="[^"]*"/, '') : ''}</svg>`; });
+  });
+  $('look-board').innerHTML = Object.entries(BOARD_THEMES).map(([k, [n, li, dk]]) => `<button type="button" class="swb${l.board === k ? ' on' : ''}" data-board="${k}" aria-pressed="${l.board === k}"><i><s style="background:${li}"></s><s style="background:${dk}"></s><s style="background:${dk}"></s><s style="background:${li}"></s></i>${n}</button>`).join('');
+  if (!lookBoard) lookBoard = new Board($('look-preview'));
+  lookBoard.set('r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R2QKB1R w KQ - 0 9', { orient: 'w' });
+}
 function initSettings() {
+  $('look-pieces').onclick = e => { const b = e.target.closest('[data-pieces]'); if (b) { look.set({ pieces: b.dataset.pieces }); renderLook(); } };
+  $('look-board').onclick = e => { const b = e.target.closest('[data-board]'); if (b) { look.set({ board: b.dataset.board }); renderLook(); } };
+  renderLook();
   $('s-name').onchange = e => { const v = e.target.value.trim(); if (!v || !st.p) return; st.p.name = v.slice(0, 30); saveProfiles(); renderHeader(); fillSettings(); };
   $('s-tc').onchange = e => { st.tc = e.target.value; st.p.tc = st.tc; saveProfiles(); st.epoch++; refilter(); pz.reset(); dr.reset(); hv.reset(); runAnalysis(); fillSettings(); };
   $('s-max').onchange = e => { st.p.max = +e.target.value; saveProfiles(); smsg('', 'Saved. Re-download to fetch more games.'); };
@@ -1782,7 +2129,7 @@ function initSettings() {
   };
 }
 async function deleteProfile(pid) {
-  await idb.del('pgn:' + pid); await idb.del('evals:' + pid);
+  await idb.del('pgn:' + pid); await idb.del('evals:' + pid); await idb.del('games:' + pid);
   try { Object.keys(localStorage).filter(k => k.startsWith('bp:' + pid + ':')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
   st.profiles = st.profiles.filter(p => p.id !== pid);
   st.epoch++;
@@ -1791,7 +2138,7 @@ async function deleteProfile(pid) {
 }
 
 /* ---------- tabs ---------- */
-const TABS = ['train', 'play', 'history', 'stats', 'improve', 'settings', 'setup'];
+const TABS = ['train', 'play', 'history', 'analyse', 'stats', 'improve', 'settings', 'setup'];
 function currentTab() {
   let h = location.hash.replace('#', '');
   if (h === 'ghost') h = 'play';
@@ -1804,6 +2151,7 @@ function showTab() {
   document.querySelectorAll('header.top [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   if (tab === 'setup') su.open();
   if (tab === 'settings') fillSettings();
+  if (tab === 'analyse') an.onShow(); else an.onHide();
   renderVisible();
   updateProgress();
 }
@@ -1832,7 +2180,7 @@ async function migrate() {
 
 /* ---------- boot ---------- */
 async function boot() {
-  initHeader(); initTrain(); gh.init(); hv.init(); initStats(); initImprove(); initSettings(); su.init();
+  initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); initStats(); initImprove(); initSettings(); su.init();
   await idb.open();
   await migrate();
   st.profiles = ls.get('profiles', []);
@@ -1842,6 +2190,8 @@ async function boot() {
   } else { renderHeader(); refilter(); }
   showTab();
   if (st.p) syncProfile().catch(() => {});
+  // Let the first screen paint and settle before the engine (a large WebAssembly file) starts compiling.
+  await new Promise(r => requestAnimationFrame(() => setTimeout(r, 700)));
   st.engA = await makeEngine();
   if (!st.engA) { showAlert('<span>The chess engine could not start in this browser, so games cannot be analysed here.</span>'); updateProgress(); return; }
   st.depth = engineKind.slow ? 8 : 10;

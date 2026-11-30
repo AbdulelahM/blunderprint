@@ -1,10 +1,11 @@
 // Kish service worker: keeps the app's files on the device so it opens offline.
 // VERSION changes on every build, which is how a new version gets noticed.
-const VERSION = '0d1d61df758f';
+const VERSION = 'f6e6dca898c5';
 const CACHE = 'bp-' + VERSION;
 const FONT_CACHE = 'bp-fonts';
 const CORE = [
-  './', './index.html', './app.js', './core.js', './sync.js', './chess.js',
+  './', './index.html', './app.js', './core.js', './sync.js', './chess.js', './pieces.js', './recog.js', './recog-templates.js',
+  './fonts/nunito-latin.woff2', './fonts/nunito-latin-ext.woff2',
   './stockfish-19-lite-single.js', './stockfish-19-lite-single.wasm',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
 ];

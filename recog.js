@@ -92,7 +92,7 @@ export function findBoard(img) {
 export function analyseSquare(img, sx, sy, q) {
   const N = 48, { width: W, height: H, data: d } = img, px = new Float32Array(N * N * 3), L = new Float32Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const x = Math.min(W - 1, Math.max(0, Math.round(sx + (i + 0.5) * q / N))), y = Math.min(H - 1, Math.max(0, Math.round(sy + (j + 0.5) * q / N)));
+    const x = Math.min(W - 1, Math.max(0, Math.round(sx + q * 0.07 + (i + 0.5) * q * 0.86 / N))), y = Math.min(H - 1, Math.max(0, Math.round(sy + q * 0.07 + (j + 0.5) * q * 0.86 / N)));
     const o = (y * W + x) * 4, k = j * N + i;
     px[k * 3] = d[o]; px[k * 3 + 1] = d[o + 1]; px[k * 3 + 2] = d[o + 2]; L[k] = luma(d, o);
   }
@@ -101,6 +101,8 @@ export function analyseSquare(img, sx, sy, q) {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const e = Math.min(i, j, N - 1 - i, N - 1 - j); if (e >= 2 && e <= 4) ring.push(j * N + i); }
   const med = c => { const v = ring.map(k => px[k * 3 + c]).sort((a, b) => a - b); return v[v.length >> 1]; };
   const bg = [med(0), med(1), med(2)];
+  let rs = 0; for (const k of ring) rs += (L[k] - (0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2])) ** 2;
+  const ringStd = Math.sqrt(rs / ring.length);
   const diff = new Uint8Array(N * N);
   for (let k = 0; k < N * N; k++) { const dr = px[k * 3] - bg[0], dg = px[k * 3 + 1] - bg[1], db = px[k * 3 + 2] - bg[2]; diff[k] = dr * dr + dg * dg + db * db > 38 * 38 ? 1 : 0; }
   // outside = background pixels reachable from the edge; everything else is the piece's silhouette
@@ -140,7 +142,7 @@ export function analyseSquare(img, sx, sy, q) {
     const x = Math.floor(ox + (i + 0.5) * s / G), y = Math.floor(oy + (j + 0.5) * s / G);
     bits[j * G + i] = x >= 0 && y >= 0 && x < N && y < N && !out[y * N + x] ? 1 : 0;
   }
-  return { empty: false, bg, bgL, white: pieceL > 128 || whiteFrac > 0.3, pieceL, whiteFrac, bits, hRel: h / N, wRel: w / N, fill: area / (w * h) };
+  return { empty: false, bg, bgL, ringStd, white: pieceL > 128 || whiteFrac > 0.3, pieceL, whiteFrac, bits, hRel: h / N, wRel: w / N, fill: area / (w * h) };
 }
 
 // ---------- matching against reference outlines ----------
@@ -183,7 +185,12 @@ export async function readPosition(source) {
   const q = b.S / 8, grid = [], flags = [];
   for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
     const sq = analyseSquare(img, b.x0 + f * q, b.y0 + r * q, q);
-    if (!sq.empty) { const k = classify(sq); sq.type = k.type; sq.white = k.white; sq.conf = k.score; sq.margin = k.margin; sq.colMargin = k.colMargin; }
+    if (!sq.empty) {
+      const k = classify(sq); sq.type = k.type; sq.white = k.white; sq.conf = k.score; sq.margin = k.margin; sq.colMargin = k.colMargin;
+      // Something is there but it does not look like any chess piece (texture, a caption, a grid line):
+      // call the square empty, and outline it if it was a close call.
+      if (k.score < 0.3 || sq.fill < 0.2) { sq.empty = true; sq.unsure = k.score > 0.1 || sq.fill > 0.3; }
+    }
     grid.push(sq);
   }
   // which way up: White's pieces mostly sit on the lower half in the usual view
@@ -192,7 +199,7 @@ export async function readPosition(source) {
   const flipped = wn && bn ? wr / wn < br / bn : false;
   const at = (r, f) => flipped ? grid[(7 - r) * 8 + (7 - f)] : grid[r * 8 + f];   // r = 0 is rank 8
   const board = [];
-  for (let r = 0; r < 8; r++) { const row = []; for (let f = 0; f < 8; f++) { const s = at(r, f); row.push(s.empty ? null : (s.white ? 'w' : 'b') + s.type); if (!s.empty && (s.conf < 0.55 || s.margin < 0.03 || s.colMargin < 0.08)) flags.push('abcdefgh'[f] + (8 - r)); } board.push(row); }
+  for (let r = 0; r < 8; r++) { const row = []; for (let f = 0; f < 8; f++) { const s = at(r, f); row.push(s.empty ? null : (s.white ? 'w' : 'b') + s.type); if (s.unsure || (s.ringStd > 85 && (s.empty || s.conf < 0.7)) || (!s.empty && (s.conf < 0.55 || s.margin < 0.03 || s.colMargin < 0.08))) flags.push('abcdefgh'[f] + (8 - r)); } board.push(row); }
   // last-move highlight: squares whose background is off from the usual light/dark colour
   const lights = [], darks = [];
   for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) ((r + f) % 2 ? darks : lights).push(at(r, f).bg);

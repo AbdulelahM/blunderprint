@@ -320,6 +320,59 @@ export function classify(g, i, evals) {
 
 export const SEVERITY = { blunder: 15, mistake: 10, inaccuracy: 5 };
 
+/* ---------- Move labels (Brilliant … Blunder) for every move of an analysed game ----------
+   Drops are in win-chance points for the side that moved (same scale as SEVERITY).
+   brilliant: the best move (or within 2 points) that gives up material for good — after the
+              engine's reply and the next two moves you are still down 2+ points — while not
+              already winning easily (below 90%) and still fine after it (45%+).
+   great:     the best move right after the opponent's mistake or blunder (you punished it).
+   miss:      right after the opponent's mistake or blunder, you threw the gain away and ended back near where you
+              were before it (if you ended clearly worse, it is a mistake or blunder instead).
+   best / excellent (<2) / good (<5) / inaccuracy / mistake / blunder; book: still in the opening book. */
+export const LABELS = {
+  brilliant: { name: 'Brilliant', sym: '!!' }, great: { name: 'Great move', sym: '!' }, best: { name: 'Best move', sym: '★' },
+  excellent: { name: 'Excellent', sym: '👍' }, good: { name: 'Good', sym: '✓' }, book: { name: 'Book', sym: '📖' },
+  inaccuracy: { name: 'Inaccuracy', sym: '?!' }, mistake: { name: 'Mistake', sym: '?' }, miss: { name: 'Miss', sym: '✕' }, blunder: { name: 'Blunder', sym: '??' },
+};
+export const LABEL_ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+function sideMaterial(fen, col) {
+  let s = 0;
+  for (const ch of fen.split(' ')[0]) { const v = VAL[ch.toLowerCase()]; if (!v) continue; s += (ch === ch.toUpperCase()) === (col === 'w') ? v : -v; }
+  return s;
+}
+function isSacrifice(fen, uci, reply) {
+  const col = fen.split(' ')[1], c = new Chess(fen), before = sideMaterial(fen, col);
+  try { c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); } catch { return false; }
+  // walk the engine's best reply line three moves deep (their reply, your answer, their next)
+  for (const u of (reply || []).slice(0, 3)) { try { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' }); } catch { break; } }
+  return sideMaterial(c.fen(), col) <= before - 2;
+}
+export function labelMoves(g, evals, inBook = () => false) {
+  const out = [], n = Math.min(g.moves.length, evals ? evals.length - 1 : 0);
+  let book = true, prevDrop = 0;
+  for (let i = 0; i < n; i++) {
+    const m = g.moves[i], before = evals[i], after = evals[i + 1];
+    if (!before || !after) { out.push(null); continue; }
+    const wpB = winPct(before), wpA = 100 - winPct(after);
+    const isBest = m.uci === before.best, drop = isBest ? 0 : Math.max(0, wpB - wpA);
+    book = book && inBook(g.fens[i + 1]);
+    let k;
+    if (book) k = 'book';
+    // miss: the opponent just erred and you gave the gift back, ending about where you were before it (not worse: that is a mistake/blunder)
+    else if (drop >= SEVERITY.mistake && prevDrop >= SEVERITY.mistake && i > 0 && evals[i - 1] && wpA >= 100 - winPct(evals[i - 1]) - 5) k = 'miss';
+    else if (drop >= SEVERITY.blunder) k = 'blunder';
+    else if (drop >= SEVERITY.mistake) k = 'mistake';
+    else if (drop >= SEVERITY.inaccuracy) k = 'inaccuracy';
+    else if (drop < 2 && wpB < 90 && wpA >= 45 && isSacrifice(g.fens[i], m.uci, after.pv)) k = 'brilliant';
+    else if (isBest && prevDrop >= SEVERITY.mistake) k = 'great';
+    else if (isBest) k = 'best';
+    else k = drop < 2 ? 'excellent' : 'good';
+    out.push({ ply: i, k, drop, color: m.color });
+    prevDrop = book ? 0 : drop;
+  }
+  return out;
+}
+
 // Build per-move records for the user's moves in one analysed game.
 export function tagGame(g, evals, user) {
   const col = userColor(g, user);

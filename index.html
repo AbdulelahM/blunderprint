@@ -58,7 +58,7 @@ h3 { font-size: 12px; font-weight: 800; margin: 0 0 8px; color: var(--dim); text
 /* header: a top bar with bottom tabs on phones, a sidebar on wider screens */
 header.top { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px 18px; padding: 14px 0 8px; }
 .mark { display: inline-flex; color: #fff; line-height: 0; }
-.mark svg.logo { height: 28px; width: auto; }
+.mark svg.logo { height: 34px; width: auto; transform: translateY(-6px); } /* lift so the short letters, not the box, centre on the buttons */
 .hdr { display: flex; gap: 8px; align-items: center; justify-content: flex-end; min-width: 0; }
 .hdr .lbl { display: none; }
 nav.tabs { display: flex; }
@@ -73,12 +73,15 @@ nav.tabs a.on svg { color: var(--line); }
   .wrap { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .updatebar { bottom: calc(78px + env(safe-area-inset-bottom)); }
   .hdr .syncnote { display: none; }
+  header.top .hdr .iconbtn { background: none; width: 40px; height: 40px; color: #c9c6bf; }
+  header.top .hdr .iconbtn svg { width: 22px; height: 22px; }
+  header.top .hdr .iconbtn:hover { background: rgba(255,255,255,.06); }
 }
 @media (min-width: 900px) {
   body { padding-left: 232px; }
   header.top { position: fixed; left: 0; top: 0; bottom: 0; width: 232px; z-index: 30; background: var(--panel); display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 22px 12px 14px !important; overflow-y: auto; }
   .mark { padding: 2px 12px 20px; }
-  .mark svg.logo { height: 34px; }
+  .mark svg.logo { height: 40px; transform: none; }
   nav.tabs { flex-direction: column; gap: 4px; }
   nav.tabs a, .hdr .iconbtn { display: flex; align-items: center; gap: 14px; padding: 11px 12px; border-radius: 8px; color: #d6d4d0; font-size: 16px; font-weight: 800; width: auto; height: auto; background: none; justify-content: flex-start; }
   nav.tabs a:hover, .hdr .iconbtn:hover { background: #2e2d2a; color: #fff; }
@@ -117,8 +120,9 @@ nav.tabs a.on svg { color: var(--line); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .syncnote { font-size: 13px; color: var(--dim); font-weight: 700; white-space: nowrap; }
 .syncnote.bad { color: var(--blunder); }
-.progress { display: flex; gap: 12px; align-items: center; font-size: 13px; color: var(--dim); font-weight: 700; flex-wrap: wrap; margin: 2px 0 10px; }
-.progress .track { flex: 1 1 200px; height: 8px; background: var(--panel); border-radius: 99px; overflow: hidden; }
+.progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; font-size: 13px; color: var(--dim); font-weight: 700; margin: 2px 0 12px; }
+.progress #pause-btn { padding: 4px 12px; font-size: 12.5px; border-bottom-width: 2px; }
+.progress .track { grid-column: 1 / -1; grid-row: 2; height: 8px; background: var(--panel); border-radius: 99px; overflow: hidden; }
 .progress .fill { height: 100%; background: var(--line); width: 0; transition: width .3s; }
 .alert { margin: 6px 0 12px; padding: 10px 14px; border-radius: 10px; background: rgba(240,80,60,.12); color: #ffb3a8; font-size: 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 
@@ -358,6 +362,20 @@ dl.info .hide { color: var(--dim); font-weight: 700; font-style: italic; }
 /* analyse */
 .anhead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
 .anhead h1 { margin: 0; flex: 1; }
+/* move labels */
+.lb-brilliant { --lb: #26b3a8; } .lb-great { --lb: #5b8fc9; } .lb-best { --lb: #7fb446; } .lb-excellent { --lb: #8fbc4f; } .lb-good { --lb: #93a88a; }
+.lb-book { --lb: #a8865f; } .lb-inaccuracy { --lb: #eebd2f; } .lb-mistake { --lb: #f39a45; } .lb-miss { --lb: #e86a52; } .lb-blunder { --lb: #e2453a; }
+.lbi { display: inline-grid; place-items: center; width: 1.35em; height: 1.35em; border-radius: 50%; background: var(--lb); color: #fff; font-size: .82em; font-weight: 900; letter-spacing: -.04em; vertical-align: .08em; margin-left: .3em; line-height: 1; }
+.lbi svg { width: 72%; height: 72%; }
+.mvbadge { position: absolute; z-index: 4; width: 5.2%; height: 5.2%; min-width: 17px; min-height: 17px; transform: translate(-90%, 10%); border-radius: 50%; background: var(--lb); color: #fff; display: grid; place-items: center; font: 900 clamp(9px, 1.9vw, 13px)/1 Nunito, system-ui, sans-serif; letter-spacing: -.04em; box-shadow: 0 1px 3px rgba(0,0,0,.45); pointer-events: none; }
+.mvbadge svg { width: 68%; height: 68%; }
+.lbtxt { color: var(--lb); font-weight: 900; margin-left: 6px; } .lbtxt .lbi { margin: 0 4px 0 0; }
+.lbsum { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 2px; font-size: 13px; color: var(--dim); font-weight: 700; }
+.lbsum .lbc { display: inline-flex; align-items: center; gap: 4px; } .lbsum .lbc b { color: #fff; } .lbsum .lbi { margin: 0; font-size: 15px; }
+.anopen { min-height: 22px; margin: 0 0 6px; font-size: 14px; font-weight: 800; color: #e9e6df; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.anopen .eco { color: var(--dim); margin-right: 6px; }
+.anopen.out { color: var(--dim); }
+.anhead .btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; }
 .anpanel { background: var(--panel); border-radius: 12px; padding: 12px; display: grid; gap: 10px; }
 .anrow { display: flex; gap: 8px; align-items: center; }
 .anrow input[type=text] { flex: 1; min-width: 0; }
@@ -539,8 +557,10 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
   .ask { font-size: 19px; }
   .trainbar { gap: 8px; }
   .trainbar .grow, .trainbar .lg { display: none; }
-  .trainbar .seg button { padding: 6px 10px; font-size: 14px; }
-  .trainbar select.inline { width: 100%; }
+  .trainbar > .seg:first-child { flex: 1 1 100%; display: flex; }
+  .trainbar > .seg:first-child button { flex: 1; padding: 8px 10px; font-size: 15px; }
+  .trainbar #pz-order button { padding: 6px 12px; font-size: 13px; }
+  .trainbar select.inline { flex: 1 1 0; min-width: 0; width: auto; }
 }
 @media (max-width: 420px) {
   .stage-row { grid-template-columns: 22px minmax(0, 1fr); gap: 4px; }
@@ -568,7 +588,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
 </defs></svg>
 <div class="wrap">
   <header class="top">
-    <a class="mark" href="#train" aria-label="Kish, home"><svg class="logo" viewBox="0.2 3.1 109.8 54.0" role="img" aria-label="Kish"><path d="M28.706 44.328Q31.0 46.374 31.155 48.203Q31.31 50.032 29.078 52.388Q27.404 54.124 26.195 54.650999999999996Q24.986 55.178 23.808 54.650999999999996Q22.63 54.124 21.018 52.698L13.392 45.568V48.978Q13.392 50.342 13.144 51.644Q12.896 52.946 11.749 53.751999999999995Q10.602 54.558 7.75 54.558Q4.96 54.558 3.782 53.721000000000004Q2.604 52.884 2.387 51.582Q2.17 50.28 2.17 48.916V14.381999999999998Q2.17 12.956000000000003 2.418 11.685000000000002Q2.666 10.414000000000001 3.8440000000000003 9.577000000000002Q5.022 8.740000000000002 7.812 8.740000000000002Q10.602 8.740000000000002 11.749 9.577000000000002Q12.896 10.414000000000001 13.144 11.716000000000001Q13.392 13.018 13.392 14.444000000000003V31.556L18.662 26.41Q20.15 24.984 21.451999999999998 24.457Q22.754 23.93 24.025 24.395Q25.296 24.86 26.722 26.41Q29.14 29.014 29.047 30.625999999999998Q28.954 32.238 26.722 34.47L21.7 38.872ZM39.06 54.558Q36.269999999999996 54.558 35.092 53.721000000000004Q33.914 52.884 33.697 51.582Q33.48 50.28 33.48 48.916V28.704Q33.48 27.34 33.727999999999994 26.069000000000003Q33.976 24.798000000000002 35.153999999999996 23.961Q36.332 23.124 39.122 23.124Q41.912 23.124 43.059 23.961Q44.206 24.798000000000002 44.454 26.1Q44.702 27.402 44.702 28.828V48.978Q44.702 50.342 44.454 51.644Q44.206 52.946 43.059 53.751999999999995Q41.912 54.558 39.06 54.558ZM60.016000000000005 55.116Q58.28 55.116 56.141000000000005 54.713Q54.002 54.31 51.987 53.535Q49.972 52.76 48.67 51.706Q47.368 50.652 47.368 49.288Q47.368 48.668 47.647000000000006 47.893Q47.926 47.118 48.422 46.188Q48.918 45.258 49.662000000000006 44.204Q50.096000000000004 43.584 50.685 43.274Q51.274 42.964 52.080000000000005 42.964Q53.196000000000005 42.964 54.25 43.429Q55.304 43.894 56.358000000000004 44.483000000000004Q57.412000000000006 45.072 58.559000000000005 45.537000000000006Q59.706 46.002 61.008 46.002Q62.186 46.002 62.775000000000006 45.754000000000005Q63.364000000000004 45.506 63.364000000000004 45.01Q63.364000000000004 44.513999999999996 62.961000000000006 44.20399999999999Q62.55800000000001 43.894 61.845000000000006 43.677Q61.132000000000005 43.46 60.202000000000005 43.274Q59.272000000000006 43.088 58.218 42.84Q57.164 42.592 56.048 42.22Q54.622 41.786 53.258 41.073Q51.894000000000005 40.36 50.809000000000005 39.182Q49.724000000000004 38.004 49.07300000000001 36.33Q48.422000000000004 34.656 48.422000000000004 32.238Q48.422000000000004 29.014 49.910000000000004 26.844Q51.398 24.674 54.312 23.558Q57.226 22.442 61.504000000000005 22.442Q62.55800000000001 22.442 63.612 22.566000000000003Q64.666 22.69 65.751 22.938000000000002Q66.836 23.186 67.92099999999999 23.589Q69.006 23.992 70.122 24.488Q72.416 25.48 72.47800000000001 27.247Q72.54 29.014 71.176 30.936Q70.432 32.114000000000004 69.65700000000001 32.703Q68.882 33.292 68.076 33.292Q67.084 33.292 65.906 32.734Q64.72800000000001 32.176 63.426 31.618000000000002Q62.124 31.06 60.822 31.06Q60.078 31.06 59.551 31.215Q59.024 31.37 58.776 31.649Q58.528000000000006 31.928 58.528000000000006 32.3Q58.528000000000006 32.982 58.993 33.385Q59.458 33.788 60.233000000000004 34.036Q61.008 34.284 62.031000000000006 34.47Q63.054 34.656 64.232 34.842Q65.844 35.09 67.549 35.617000000000004Q69.254 36.144 70.68 37.135999999999996Q72.106 38.128 72.97399999999999 39.864000000000004Q73.842 41.6 73.842 44.39Q73.842 49.66 70.339 52.388Q66.836 55.116 60.016000000000005 55.116ZM82.08800000000001 54.558Q79.298 54.558 78.12 53.721000000000004Q76.94200000000001 52.884 76.72500000000001 51.582Q76.50800000000001 50.28 76.50800000000001 48.916V14.444000000000003Q76.50800000000001 13.018 76.756 11.747Q77.004 10.475999999999999 78.182 9.669999999999998Q79.36 8.863999999999997 82.15 8.863999999999997Q84.94 8.863999999999997 86.087 9.701Q87.23400000000001 10.538000000000004 87.482 11.809000000000001Q87.73 13.079999999999998 87.73 14.506V25.79Q88.66000000000001 24.922 90.24100000000001 24.023Q91.822 23.124 93.93 23.124Q97.89800000000001 23.124 101.06 25.201Q104.22200000000001 27.278 106.08200000000001 30.812Q107.94200000000001 34.346000000000004 107.94200000000001 38.81V48.978Q107.94200000000001 50.342 107.694 51.613Q107.446 52.884 106.299 53.721000000000004Q105.152 54.558 102.30000000000001 54.558Q99.572 54.558 98.363 53.751999999999995Q97.15400000000001 52.946 96.906 51.644Q96.658 50.342 96.658 48.854V38.748Q96.658 37.384 96.162 36.423Q95.666 35.462 94.736 34.904Q93.80600000000001 34.346000000000004 92.504 34.346000000000004Q90.83000000000001 34.346000000000004 89.40400000000001 35.400000000000006Q87.97800000000001 36.454 87.73 37.818V48.978Q87.73 50.342 87.482 51.644Q87.23400000000001 52.946 86.087 53.751999999999995Q84.94 54.558 82.08800000000001 54.558Z" fill="currentColor"/><circle cx="39.09" cy="13.12" r="7.5" fill="#f0503c"/></svg></a>
+    <a class="mark" href="#train" aria-label="Kish, home"><svg class="logo" viewBox="46 -770 1838 787" role="img" aria-label="Kish"><g transform="scale(1 -1)"><path d="M140 -9Q98 -9 75.0 14.0Q52 37 52 81V624Q52 668 75.0 691.0Q98 714 140 714Q183 714 206.5 691.0Q230 668 230 624V294H232L354 442Q379 472 400.5 486.5Q422 501 459 501Q496 501 516.0 483.0Q536 465 537.0 438.0Q538 411 515 384L383 228V290L531 104Q553 76 549.0 49.5Q545 23 523.5 7.0Q502 -9 469 -9Q429 -9 405.0 5.5Q381 20 357 51L232 205H230V81Q230 -9 140 -9Z" fill="currentColor"/><path d="M708 -9Q666 -9 643.0 16.0Q620 41 620 88V404Q620 451 643.0 476.0Q666 501 708 501Q751 501 774.5 476.0Q798 451 798 404V88Q798 41 775.0 16.0Q752 -9 708 -9Z" fill="currentColor"/><path d="M1085 -11Q1041 -11 995.5 -4.5Q950 2 913 19Q888 29 877.5 46.0Q867 63 867.5 82.0Q868 101 878.5 116.5Q889 132 906.5 138.5Q924 145 946 137Q988 122 1021.5 115.5Q1055 109 1086 109Q1123 109 1139.0 119.5Q1155 130 1155 147Q1155 162 1144.5 170.0Q1134 178 1115 181L1004 199Q942 210 908.0 244.5Q874 279 874 335Q874 387 903.5 424.5Q933 462 984.5 482.5Q1036 503 1103 503Q1148 503 1185.0 496.5Q1222 490 1257 473Q1279 464 1288.0 447.0Q1297 430 1295.0 411.5Q1293 393 1282.5 377.5Q1272 362 1254.0 356.5Q1236 351 1212 359Q1179 372 1153.5 378.0Q1128 384 1106 384Q1065 384 1048.0 373.0Q1031 362 1031 345Q1031 332 1040.0 323.5Q1049 315 1068 312L1179 293Q1243 283 1277.5 249.5Q1312 216 1312 159Q1312 78 1250.0 33.5Q1188 -11 1085 -11Z" fill="currentColor"/><path d="M1461 -9Q1419 -9 1396.0 14.0Q1373 37 1373 81V624Q1373 668 1396.0 691.0Q1419 714 1461 714Q1504 714 1527.5 691.0Q1551 668 1551 624V406H1535Q1559 453 1603.5 478.0Q1648 503 1705 503Q1764 503 1802.0 480.5Q1840 458 1859.0 410.5Q1878 363 1878 291V81Q1878 37 1855.0 14.0Q1832 -9 1789 -9Q1746 -9 1723.0 14.0Q1700 37 1700 81V284Q1700 329 1684.5 348.0Q1669 367 1639 367Q1599 367 1575.0 341.5Q1551 316 1551 273V81Q1551 -9 1461 -9Z" fill="currentColor"/><circle cx="709.0" cy="668.1" r="96.1" fill="#e0483e"/></g></svg></a>
     <nav class="tabs" id="tabs" aria-label="Sections">
       <a href="#train" data-tab="train"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".9" fill="currentColor"/></svg><span>Train</span></a>
       <a href="#play" data-tab="play"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M10.2 8.6l5.2 3.4-5.2 3.4z" fill="currentColor"/></svg><span>Play</span></a>
@@ -728,6 +748,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
     <div id="an-main">
       <div class="trainer">
         <div class="boardcol">
+          <div class="anopen" id="an-open" aria-live="polite"></div>
           <div class="stage-row" id="an-row"><div class="evalbar" id="an-bar" title="Engine evaluation"><i></i><b></b></div><div id="an-board"></div></div>
           <div class="navrow" id="an-nav">
             <button class="btn quiet nb" type="button" data-a="first" aria-label="Go to the start">«</button>
@@ -798,6 +819,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
         <div class="side">
           <div class="fb" id="h-fb" hidden></div>
           <div class="gstats" id="h-stats"></div>
+        <div class="lbsum" id="h-labels" hidden></div>
           <div class="moves" id="h-moves"></div>
         </div>
       </div>
@@ -852,7 +874,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
     </div>
   </section>
 
-  <footer>Engine: Stockfish 19 (GPL v3) running in your browser. Rules: chess.js. Pieces: Maestro by sadsnake1 (CC BY-NC-SA 4.0), Merida by Armando Hernandez Marroquin (GPLv2+), Classic by Cburnett (CC BY-SA 3.0); kings changed for Kish. Games come from the public Lichess and Chess.com APIs. Mistake labels and accuracy are estimates from a fast engine pass.</footer>
+  <footer>Engine: Stockfish 19 (GPL v3) running in your browser. Rules: chess.js. Pieces: Maestro by sadsnake1 (CC BY-NC-SA 4.0), Merida by Armando Hernandez Marroquin (GPLv2+), Classic by Cburnett (CC BY-SA 3.0); kings changed for Kish. Opening names: Lichess chess-openings (CC0). Games come from the public Lichess and Chess.com APIs. Mistake labels and accuracy are estimates from a fast engine pass.</footer>
 </div>
 <script type="module" src="./app.js"></script>
 </body>

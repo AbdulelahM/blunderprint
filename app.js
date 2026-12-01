@@ -77,6 +77,29 @@ function evalFor(e, stm, pov) {
 }
 
 /* ---------- board ---------- */
+/* Opening names (Lichess chess-openings, CC0), loaded on first use. Keyed by placement + side + castling. */
+const book = {
+  pos: null, names: null, _p: null,
+  load() { return this._p || (this._p = import('./openings.js').then(m => { this.pos = m.POS; this.names = m.NAMES; }).catch(() => { this._p = null; })); },
+  key(fen) {
+    const k = fen.split(' ').slice(0, 3).join(' ');
+    let h = 0x811c9dc5;
+    for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0');
+  },
+  at(fen) { if (!this.pos) return null; const v = this.pos[this.key(fen)]; return v ? { eco: v.slice(0, 3), name: this.names[+v.slice(3)] } : null; },
+};
+
+const LBL_ICON = {
+  brilliant: '!!', great: '!', inaccuracy: '?!', mistake: '?', blunder: '??',
+  best: '<svg viewBox="0 0 24 24"><path d="M12 3.2l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.5l6-.8z" fill="currentColor"/></svg>',
+  excellent: '<svg viewBox="0 0 24 24"><path d="M7 21H4V10h3zM9 21V10l4.6-6.6c.8-1.1 2.6-.5 2.5.9L15.6 9H20c1.2 0 2.1 1.1 1.9 2.3l-1.5 8A2 2 0 0 1 18.4 21z" fill="currentColor"/></svg>',
+  good: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  book: '<svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 6.8 4.6 3.5 5v13c3.3-.4 6.5 0 8.5 1.5 2-1.5 5.2-1.9 8.5-1.5V5c-3.3-.4-6.5 0-8.5 1.5zM12 6.5v13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>',
+  miss: '<svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg>',
+};
+const lblIcon = k => `<span class="lbi lb-${k}" aria-hidden="true">${LBL_ICON[k] || ''}</span>`;
+const lblName = k => (C.LABELS[k] || {}).name || '';
 const FILES = 'abcdefgh';
 // Squares a piece could reach on an empty board. Used for premoves, which are checked
 // properly only when it is your turn (the same rule Lichess uses).
@@ -112,7 +135,7 @@ class Board {
     this.movable = o.movable ?? false;
     if (fen !== this.fen) this.clearMarks();
     this.fen = fen;
-    this.last = o.last ?? null; this.arrow = o.arrow ?? null; this.sel = null; this.targets = new Map(); this.drag = null; this.promo = null;
+    this.last = o.last ?? null; this.arrow = o.arrow ?? null; this.badge = o.badge ?? null; this.sel = null; this.targets = new Map(); this.drag = null; this.promo = null;
     // Premoves: while the other side is thinking you can queue moves for this colour.
     this.premove = o.premove || false; this.premoves = o.premoves || [];
     this.vmap = null;
@@ -153,6 +176,10 @@ class Board {
       html += `<div class="${cls}" data-sq="${sq}">` +
         (f === 0 ? `<span class="co r">${sq[1]}</span>` : '') + (r === 7 ? `<span class="co f">${sq[0]}</span>` : '') +
         (p ? `<svg class="pc" viewBox="0 0 40 40"><use href="#${p.color}${p.type}"/></svg>` : '') + '</div>';
+    }
+    if (this.badge) {   // move label on the square the piece landed on, top-right corner
+      const [x, y] = this.xy(this.badge.sq);
+      html += `<span class="mvbadge lb-${this.badge.k}" style="left:${(x + .5) * 12.5}%;top:${(y - .5) * 12.5}%" title="${esc(lblName(this.badge.k))}">${LBL_ICON[this.badge.k] || ''}</span>`;
     }
     if (this.arrow) {
       const [x1, y1] = this.xy(this.arrow[0]), [x2, y2] = this.xy(this.arrow[1]);
@@ -294,12 +321,14 @@ class Stage {
     this.orient = g.orient; this.idx = g.anchor; this.vari = []; this.arrow = null; this.mode = 'explore'; this.quiet = !!g.quiet; this.show();
   }
   setEvals(evals, marks) { this.main.evals = evals; if (marks) this.main.marks = marks; if (this.mode === 'explore') { this.ui(); this.evalNow(); } }
+  setLabels(labels) { this.main.labels = labels; if (this.mode === 'explore') this.show(); }
   goto(i) { this.vari = []; this.arrow = null; this.idx = Math.max(0, Math.min(this.main.fens.length - 1, i)); this.show(); }
   show() {
     const fen = this.fen(); let last = null;
     if (this.vari.length) { const v = this.vari[this.vari.length - 1]; last = [v.mv.from, v.mv.to]; }
     else if (this.idx > 0 && this.main.moves[this.idx - 1]) { const m = this.main.moves[this.idx - 1]; last = [m.from, m.to]; }
-    this.board.set(fen, { orient: this.orient, movable: true, last, arrow: this.arrow });
+    const lb = !this.vari.length && this.idx > 0 && this.main.labels ? this.main.labels[this.idx - 1] : null;
+    this.board.set(fen, { orient: this.orient, movable: true, last, arrow: this.arrow, badge: lb && last ? { sq: last[1], k: lb.k } : null });
     this.ui(); this.evalNow();
     if (this.o.onShow) this.o.onShow(this);
   }
@@ -317,6 +346,8 @@ class Stage {
     } else {
       const ply = m.offset + this.idx, mv = m.moves[this.idx - 1];
       let t = mv ? `After ${moveNo(ply - 1)}<b>${esc(mv.san)}</b>` : (m.offset ? 'Starting position' : 'Start of the game');
+      const lb = mv && m.labels ? m.labels[this.idx - 1] : null;
+      if (lb) t += ` <span class="lbtxt lb-${lb.k}">${lblIcon(lb.k)}${esc(lblName(lb.k))}</span>`;
       if (m.anchorNote && this.idx === m.anchor) t += ' · ' + m.anchorNote;
       else if (m.anchorNote && this.idx > m.anchor) t += ' · what happened in the game';
       else if (m.anchorNote && this.idx < m.anchor) t += ` · ${plural(Math.ceil((m.anchor - this.idx) / 2), 'move')} earlier`;
@@ -1363,6 +1394,10 @@ const hv = {
     const mine = st.analysis[g.id] || null;
     const theirs = ev ? C.tagGame(g, ev, oppOf(g, col).name) : null;
     const sevOf = {}; for (const r of (mine || []).concat(theirs || [])) if (r.sev) sevOf[r.ply] = r.sev;
+    // move labels (needs the opening book for "Book"; load it once, then fill again)
+    let labels = null;
+    if (ev) { if (book.pos) labels = C.labelMoves(g, ev, f => !!book.at(f)); else book.load().then(() => { if (book.pos && this.gid === g.id) this.fill(); }); }
+    this.stage.setLabels(labels);
     // stats
     const accMe = mine ? C.accuracyOf(mine) : null, accOpp = theirs ? C.accuracyOf(theirs) : null;
     const cnt = s => mine ? mine.filter(r => r.sev === s).length : '–';
@@ -1383,13 +1418,21 @@ const hv = {
       tile(longest ? `${Math.round(longest.spent)}s<small>on move ${Math.floor(longest.ply / 2) + 1}</small>` : '–', 'Longest think') +
       tile(lastClk != null ? mmss(lastClk) : '–', 'Clock at the end') +
       tile(Math.ceil(g.moves.length / 2), 'Moves');
+    // how your moves were labelled
+    if (labels) {
+      const n = {}; for (const l of labels) if (l && l.color === col) n[l.k] = (n[l.k] || 0) + 1;
+      const keys = C.LABEL_ORDER.filter(k => n[k]);
+      $('h-labels').innerHTML = keys.map(k => `<span class="lbc lb-${k}">${lblIcon(k)}<b>${n[k]}</b> ${esc(lblName(k))}</span>`).join('');
+      $('h-labels').hidden = !keys.length;
+    } else $('h-labels').hidden = true;
     // move list
     let h = '';
     for (let i = 0; i < g.moves.length; i += 2) {
       h += `<span class="no">${i / 2 + 1}.</span>`;
       for (const j of [i, i + 1]) {
         const m = g.moves[j];
-        h += m ? `<button type="button" data-i="${j + 1}" class="${sevOf[j] || ''}" title="${sevOf[j] ? sevOf[j] : ''}">${esc(m.san)}</button>` : '<span></span>';
+        const lb = labels && labels[j], showIcon = lb && !['excellent', 'good', 'book'].includes(lb.k);
+        h += m ? `<button type="button" data-i="${j + 1}" class="${sevOf[j] || ''}${lb ? ' lbm-' + lb.k : ''}" title="${lb ? esc(lblName(lb.k)) : ''}">${esc(m.san)}${showIcon ? lblIcon(lb.k) : ''}</button>` : '<span></span>';
       }
     }
     $('h-moves').innerHTML = h;
@@ -1406,6 +1449,7 @@ const hv = {
 
 
 /* ---------- Analyse: free board, engine lines, saved boards ---------- */
+const posKey = fen => fen.split(' ').slice(0, 4).join(' ');
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const devGet = (k, d) => { try { const v = localStorage.getItem('kish:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const devSet = (k, v) => { try { localStorage.setItem('kish:' + k, JSON.stringify(v)); } catch (e) {} };
@@ -1458,6 +1502,7 @@ const an = {
   fen(i = this.idx) { return i === 0 ? this.start : this.moves[i - 1].fen; },
   // Restore a board from its start position and a list of moves (uci), as saved.
   load(b, quiet) {
+    this.lblMap = null;
     this.start = b.start || START_FEN; this.orient = b.orient || 'w'; this.moves = [];
     const c = new Chess(this.start);
     for (const u of b.moves || []) {
@@ -1470,6 +1515,14 @@ const an = {
   // Open one of your games here, at a given move.
   openGame(g, ply) {
     this.load({ start: g.fens[0], moves: g.moves.map(m => m.uci), idx: ply, orient: C.userColor(g, st.user) || 'w' }, true);
+    // labels of the game's own moves, keyed by position + move so they survive branching off and coming back
+    const ev = st.evals[g.id];
+    if (ev) book.load().then(() => {
+      if (!book.pos) return;
+      const map = new Map();
+      C.labelMoves(g, ev, f => !!book.at(f)).forEach((l, i) => { if (l) map.set(posKey(g.fens[i]) + '|' + g.moves[i].uci, l); });
+      this.lblMap = map; this.show();
+    });
     $('an-name').value = '';
     this.note('', `From your game vs ${esc(oppOf(g, C.userColor(g, st.user)).name)}, ${shortDate(g.date)}. Move freely; the game stays as it was.`);
     location.hash = '#analyse';
@@ -1490,20 +1543,36 @@ const an = {
     else if (a === 'flip') { this.orient = this.orient === 'w' ? 'b' : 'w'; this.show(); }
   },
   engineOn() { return $('an-eng').checked; },
+  labelAt(i) { if (!this.lblMap || i < 1) return null; return this.lblMap.get(posKey(i === 1 ? this.start : this.moves[i - 2].fen) + '|' + this.moves[i - 1].uci) || null; },
+  // Name of the deepest known opening position on the current line; once the line leaves the book, keep that name, dimmed.
+  showOpening() {
+    const el = $('an-open');
+    if (!book.pos) { el.textContent = ''; book.load().then(() => { if (book.pos) this.showOpening(); }); return; }
+    let found = null, at = -1;
+    for (let i = this.idx; i >= 1; i--) { const o = book.at(this.moves[i - 1].fen); if (o) { found = o; at = i; break; } }
+    if (!found) { const o = book.at(this.start); if (o) { found = o; at = 0; } }
+    if (!found) { el.innerHTML = this.idx || this.start !== START_FEN ? '' : '<span class="dim">Starting position</span>'; el.classList.remove('out'); return; }
+    el.innerHTML = `<span class="eco">${found.eco}</span>${esc(found.name)}`;
+    el.classList.toggle('out', at < this.idx);
+    el.title = found.eco + ' ' + found.name + (at < this.idx ? ' (you have left the known lines)' : '');
+  },
   drawStatic() {
     const m = this.moves[this.idx - 1], best = this.engineOn() && this.lines[0] && this.lines[0].fen === this.fen() ? this.lines[0].pv[0] : null;
-    this.board.set(this.fen(), { orient: this.orient, movable: true, last: m ? [m.from, m.to] : null, arrow: best ? [best.slice(0, 2), best.slice(2, 4)] : null });
+    const lb = this.labelAt(this.idx);
+    this.board.set(this.fen(), { orient: this.orient, movable: true, last: m ? [m.from, m.to] : null, arrow: best ? [best.slice(0, 2), best.slice(2, 4)] : null, badge: lb && m ? { sq: m.to, k: lb.k } : null });
     const set = (a, dis) => { $('an-nav').querySelector(`[data-a="${a}"]`).disabled = dis; };
     set('first', this.idx === 0); set('prev', this.idx === 0); set('next', this.idx >= this.moves.length); set('last', this.idx >= this.moves.length);
     // move list
     const ply0 = (+this.start.split(' ')[5] - 1) * 2 + (this.start.split(' ')[1] === 'b' ? 1 : 0);
     $('an-moves').innerHTML = this.moves.length ? this.moves.map((mv, i) => {
       const p = ply0 + i, num = p % 2 === 0 ? `<span class="n">${p / 2 + 1}.</span>` : (i === 0 ? `<span class="n">${Math.floor(p / 2) + 1}…</span>` : '');
-      return num + `<button type="button" data-i="${i + 1}" class="${this.idx === i + 1 ? 'on' : ''}">${esc(mv.san)}</button>`;
+      const lb = this.labelAt(i + 1), icon = lb && !['excellent', 'good', 'book'].includes(lb.k) ? lblIcon(lb.k) : '';
+      return num + `<button type="button" data-i="${i + 1}" class="${this.idx === i + 1 ? 'on' : ''}" title="${lb ? esc(lblName(lb.k)) : ''}">${esc(mv.san)}${icon}</button>`;
     }).join(' ') : '<span class="note">Make a move on the board, for either side.</span>';
     // Scroll only the move list, never the page (on phones scrollIntoView dragged the whole screen down).
     const box = $('an-moves'), on = box.querySelector('.on');
     if (on) { const top = on.offsetTop - box.offsetTop; if (top < box.scrollTop) box.scrollTop = top - 6; else if (top + on.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + on.offsetHeight - box.clientHeight + 6; }
+    this.showOpening();
     $('an-fen').value = this.fen();
     $('an-row').classList.toggle('off', !this.engineOn());
   },

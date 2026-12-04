@@ -849,7 +849,8 @@ const pz = {
 /* ---------- Train: Rush ---------- */
 // 3 minutes on the clock, 3 strikes. Positions come from your own games in random order,
 // and any move that keeps most of your winning chances counts (the old Speed drill rule).
-const RUSH_SECS = 180, RUSH_STRIKES = 3;
+const RUSH_SECS = 180, RUSH_STRIKES = 3, RUSH_WARM = 5;
+const TACTICAL = new Set(['hung', 'fork', 'free', 'mate_miss', 'mate_in', 'tactic']);
 const dr = {
   stage: null, rec: null, state: 'idle', live: false, t0: 0, raf: 0, order: [], at: 0,
   score: 0, strikes: 0, tried: 0, log: [], missed: [], tok: 0,
@@ -857,6 +858,7 @@ const dr = {
   init() {
     this.stage = new Stage($('dr-stage'), { onMove: x => this.answer(x) });
     $('dr-start').onclick = () => this.start();
+    $('dr-ask').addEventListener('click', e => { const b = e.target.closest('[data-hint]'); if (b) { b.outerHTML = `<span class="rhint">Hint: ${esc(b.dataset.hint)}</span>`; } });
     $('dr-stop').onclick = () => this.finishRun('You ended the run');
     $('dr-sum').onclick = e => {
       if (e.target.closest('[data-again]')) return this.start();
@@ -891,7 +893,7 @@ const dr = {
     const n = this.pool().length;
     this.view(true); this.stage.idle();
     this.score = 0; this.strikes = 0; this.log = []; this.head(); this.clockText(RUSH_SECS);
-    $('dr-ask').innerHTML = 'Rush<small>3 minutes. Solve as many of your own positions as you can. Any solid move counts. Three wrong moves and the run is over.</small>';
+    $('dr-ask').innerHTML = 'Rush<small>3 minutes, three strikes. It opens with positions you have solved before, each with a hint naming the theme, then gets harder. Any solid move counts.</small>';
     $('dr-start').textContent = 'Start'; $('dr-start').hidden = false; $('dr-start').disabled = !n; $('dr-stop').hidden = true;
     $('dr-info').hidden = true;
     this.fb('', n ? `${n} positions ready.${this.best ? ` Your best is ${this.best}.` : ''}` : 'Positions appear here as your games are analysed.');
@@ -900,7 +902,12 @@ const dr = {
   stop() { this.rec = null; this.idle(); },
   start() {
     const pool = this.pool(); if (!pool.length) return this.idle();
-    this.order = pool.map(r => [Math.random(), r]).sort((a, b) => a[0] - b[0]).map(x => x[1]); this.at = 0;
+    // Warm-up first: clear tactics you have solved before (blunders first), shown with a hint. Then everything, shuffled.
+    const key = r => r.gid + ':' + r.ply, clar = r => { const p = st.prog[key(r)] || { ok: 0, fail: 0 };
+      return (p.ok > 0 ? 4 : 0) + (r.sev === 'blunder' ? 2 : 0) + (TACTICAL.has(r.cat) ? 2 : 0) + Math.min(2, p.ok - p.fail) * .5 + Math.random(); };
+    const easy = pool.filter(r => TACTICAL.has(r.cat)).map(r => [clar(r), r]).sort((a, b) => b[0] - a[0]).slice(0, RUSH_WARM + 3).map(x => x[1]);
+    const warm = easy.sort(() => Math.random() - .5).slice(0, RUSH_WARM), used = new Set(warm);
+    this.order = warm.concat(pool.filter(r => !used.has(r)).map(r => [Math.random(), r]).sort((a, b) => a[0] - b[0]).map(x => x[1])); this.at = 0;
     this.state = 'run'; this.score = 0; this.strikes = 0; this.tried = 0; this.log = []; this.missed = [];
     this.view(true); this.head(); this.fb('', ''); window.scrollTo(0, 0);
     $('dr-start').hidden = true; $('dr-stop').hidden = false; $('dr-info').hidden = true;
@@ -914,7 +921,9 @@ const dr = {
     const col = r.fen.split(' ')[1], g = st.byId[r.gid];
     this.stage.setGame({ fens: g.fens, moves: g.moves, evals: st.evals[g.id], anchor: r.ply, orient: col, userColor: col, marks: badPlies(st.analysis[g.id]), anchorNote: 'the rush position', quiet: true });
     const opp = oppOf(g, C.userColor(g, st.user));
-    $('dr-ask').innerHTML = `${col === 'w' ? 'White' : 'Black'} to move. Find a solid move.<small>From your game vs ${esc(opp.name)}, ${shortDate(g.date)}</small>`;
+    const h = RUSH_HINT[r.cat], warm = this.score < RUSH_WARM;
+    const hint = !h ? '' : warm ? `<span class="rhint">Hint: ${esc(h)}</span>` : `<button type="button" class="rhint tap" data-hint="${esc(h)}">Show hint</button>`;
+    $('dr-ask').innerHTML = `${col === 'w' ? 'White' : 'Black'} to move. Find a solid move.${hint}<small>From your game vs ${esc(opp.name)}, ${shortDate(g.date)}</small>`;
   },
   tick() {
     if (this.state !== 'run') return;

@@ -68,7 +68,7 @@ nav.tabs a.on { color: #fff; }
 nav.tabs a.on svg { color: var(--line); }
 @media (max-width: 899px) {
   nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--panel); border-top: 1px solid var(--rule);
-    display: grid; grid-template-columns: repeat(6, 1fr); padding: 6px max(4px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)); }
+    display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px max(4px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)); }
   nav.tabs a { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11.5px; padding: 3px 0; }
   .wrap { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .updatebar { bottom: calc(78px + env(safe-area-inset-bottom)); }
@@ -372,6 +372,53 @@ dl.info .hide { color: var(--dim); font-weight: 700; font-style: italic; }
 .lbtxt { color: var(--lb); font-weight: 900; margin-left: 6px; } .lbtxt .lbi { margin: 0 4px 0 0; }
 .lbsum { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 2px; font-size: 13px; color: var(--dim); font-weight: 700; }
 .lbsum .lbc { display: inline-flex; align-items: center; gap: 4px; } .lbsum .lbc b { color: #fff; } .lbsum .lbi { margin: 0; font-size: 15px; }
+/* Train home + today's session */
+#tr-home .card.hero { border: 2px solid #3f5b2a; padding: 16px; margin-bottom: 12px; }
+#tr-home .row, #ds-done .row { display: flex; align-items: center; gap: 8px; }
+.chip { background: var(--raise); color: #c9c6bf; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .05em; padding: 4px 10px; border-radius: 20px; }
+.lnk { color: var(--line); font-weight: 800; font-size: 14px; cursor: pointer; position: relative; }
+.lnk select { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+#tr-home .theme { font-size: 30px; font-weight: 900; margin: 12px 0 2px; line-height: 1.15; }
+#tr-home .sub { color: var(--dim); font-weight: 700; font-size: 15px; }
+.dots { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 14px; }
+.dots.center { justify-content: center; }
+.dots .d { width: 22px; height: 22px; border-radius: 50%; background: var(--raise); display: grid; place-items: center; transition: background .2s; }
+.dots .d.ok { background: var(--line); } .dots .d.bad { background: var(--blunder); }
+.dots .d.fixed { box-shadow: inset 0 0 0 3px #4d7a2c; } .dots .d.cur { box-shadow: inset 0 0 0 3px var(--ink); }
+.dots .d.back { background: none; box-shadow: inset 0 0 0 2px var(--blunder); color: var(--blunder); } .dots .d.back svg { width: 12px; height: 12px; }
+#tr-home .btn.big { width: 100%; font-size: 19px; padding: 14px; }
+#tr-home .btn.done { background: var(--raise); color: var(--line); }
+#tr-home .tip { margin-top: 14px; color: #c9c6bf; font-size: 14px; font-weight: 700; line-height: 1.45; } #tr-home .tip b { color: var(--inacc); }
+.stats3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 12px; }
+.stats3 .st { background: var(--panel); border-radius: 14px; padding: 12px 8px; text-align: center; }
+.stats3 .st b { font-size: 24px; font-weight: 900; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 32px; }
+.stats3 .st b.dimv, .dimv { color: #6b6965; } .stats3 .st span { display: block; font-size: 12.5px; color: var(--dim); font-weight: 800; margin-top: 2px; }
+.ic { width: 18px; height: 18px; vertical-align: -3px; flex: none; } .ic.flame { width: 20px; height: 20px; }
+#tr-home .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#tr-home .btn.mid { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 8px; font-size: 16px; }
+#tr-home .btn.mid span { font-size: 12px; color: var(--dim); font-weight: 700; display: flex; align-items: center; gap: 3px; } #tr-home .btn.mid span .ic { width: 14px; height: 14px; }
+#tr-home .btn.locked b { color: var(--dim); }
+.locknote { margin: 10px 2px 0; font-size: 14px; font-weight: 700; color: var(--dim); } .locknote a { color: var(--line); }
+details.why { margin: 16px 0 6px; } details.why summary { list-style: none; display: flex; justify-content: space-between; color: var(--dim); font-weight: 800; font-size: 14px; cursor: pointer; padding: 4px 2px; }
+details.why summary::-webkit-details-marker { display: none; } details.why summary .lnk::after { content: ' ▸'; } details.why[open] summary .lnk::after { content: ' ▾'; }
+details.why ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+details.why li { display: flex; gap: 12px; background: var(--panel); border-radius: 14px; padding: 12px; }
+details.why .rk { width: 26px; height: 26px; border-radius: 50%; background: var(--raise); display: grid; place-items: center; font-weight: 900; flex: none; }
+details.why li b { display: block; } details.why li span { display: block; color: #c9c6bf; font-size: 14px; font-weight: 600; margin: 2px 0 6px; line-height: 1.4; }
+details.why li a { color: var(--line); font-weight: 800; font-size: 14px; }
+.dshead { display: flex; align-items: baseline; gap: 10px; font-size: 18px; } .dshead b { flex: 1; font-weight: 900; } .dshead .dim { font-weight: 800; font-size: 15px; }
+#ds-panel .dots { margin: 8px 0 10px; }
+#ds-panel > .ask { margin: 0 0 12px; }
+#ds-ask .again { color: var(--inacc); } #ds-ask .red { color: var(--blunder); }
+.sq.hintsq { box-shadow: inset 0 0 0 4px #f5c542; }
+#ds-done { max-width: 520px; margin: 0 auto; }
+#ds-done .donehead { text-align: center; margin: 8px 0 0; } #ds-done .donehead h1 { margin: 0; }
+#ds-done .ring { width: 84px; height: 84px; border-radius: 50%; background: var(--line); display: grid; place-items: center; margin: 0 auto 10px; box-shadow: 0 5px 0 #5d8a3c; } #ds-done .ring svg { width: 46px; height: 46px; }
+#ds-done .trend { margin-bottom: 14px; } #ds-done .trend .spark { width: 100%; margin-top: 8px; }
+.trend .good { color: var(--line); font-weight: 900; } .trend .bad { color: var(--blunder); font-weight: 900; }
+.trend .axis { display: flex; justify-content: space-between; color: var(--dim); font-size: 12px; font-weight: 700; }
+#ds-done .btns.col { display: grid; gap: 8px; } #ds-done .btn.big { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; }
+@media (min-width: 900px) { #tr-home { max-width: 640px; } }
 .anopen { min-height: 22px; margin: 0 0 6px; font-size: 14px; font-weight: 800; color: #e9e6df; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .anopen .eco { color: var(--dim); margin-right: 6px; }
 .anopen.out { color: var(--dim); }
@@ -557,8 +604,6 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
   .ask { font-size: 19px; }
   .trainbar { gap: 8px; }
   .trainbar .grow, .trainbar .lg { display: none; }
-  .trainbar > .seg:first-child { flex: 1 1 100%; display: flex; }
-  .trainbar > .seg:first-child button { flex: 1; padding: 8px 10px; font-size: 15px; }
   .trainbar #pz-order button { padding: 6px 12px; font-size: 13px; }
   .trainbar select.inline { flex: 1 1 0; min-width: 0; width: auto; }
 }
@@ -595,7 +640,6 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
       <a href="#history" data-tab="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>History</span></a>
       <a href="#analyse" data-tab="analyse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/><path d="M8 12.5l2-2 1.6 1.4L14 9"/></svg><span>Analyse</span></a>
       <a href="#stats" data-tab="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V11M10 20V5M15 20v-7M20 20V9"/></svg><span>Stats</span></a>
-      <a href="#improve" data-tab="improve"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8"/><path d="M15 7h5v5"/></svg><span>Improve</span></a>
     </nav>
     <div class="hdr">
       <button class="iconbtn" id="sync-btn" type="button" aria-label="Sync new games" title="Sync new games"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/></svg><span class="lbl">Sync</span></button>
@@ -638,15 +682,32 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
 
   <!-- ============ TRAIN ============ -->
   <section class="view" id="view-train">
-    <div class="trainbar">
-      <div class="seg" role="tablist" aria-label="Training mode"><button type="button" data-mode="pz" class="on" role="tab">Mistakes</button><button type="button" data-mode="dr" role="tab">Rush</button></div>
+    <div id="tr-home"></div>
+
+    <div class="trainbar" id="tr-bar" hidden>
+      <button class="btn quiet back" id="tr-back" type="button">‹ Train</button>
       <span class="grow"></span>
       <div class="seg" id="pz-order" aria-label="Order"><button type="button" data-o="new" class="on">Newest<span class="lg"> games</span></button><button type="button" data-o="rand">Random</button></div>
       <select class="inline" id="pz-filter" aria-label="Mistake type"></select>
       <span class="rbest" id="dr-best" hidden></span>
     </div>
 
-    <div id="pz-panel">
+    <div id="ds-panel" hidden>
+      <div class="dshead"><b id="ds-theme"></b><span class="dim" id="ds-count"></span></div>
+      <div class="dots" id="ds-dots"></div>
+      <div class="ask" id="ds-ask"></div>
+      <div class="trainer">
+        <div class="boardcol"><div id="ds-stage"></div></div>
+        <div class="side">
+          <div class="fb" id="ds-fb"></div>
+          <div class="btns"><button class="btn" id="ds-hint" type="button">Hint</button><button class="btn" id="ds-show" type="button">Show answer</button><button class="btn primary" id="ds-next" type="button" hidden>Next</button></div>
+          <p class="note" id="ds-note"></p>
+        </div>
+      </div>
+    </div>
+    <div id="ds-done" hidden></div>
+
+    <div id="pz-panel" hidden>
       <div class="pnav">
         <button class="btn quiet" id="pz-prev" type="button">‹ Prev</button>
         <div class="pos" id="pz-pos">–</div>
@@ -835,7 +896,6 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
   </section>
 
   <!-- ============ IMPROVE ============ -->
-  <section class="view" id="view-improve"><div id="improve-body"></div></section>
 
   <!-- ============ SETTINGS ============ -->
   <section class="view" id="view-settings">

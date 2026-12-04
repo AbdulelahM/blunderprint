@@ -531,7 +531,7 @@ const st = {
   profiles: [], pid: null, p: null,
   all: [], games: [], byId: {}, gameIdx: {}, user: '', tc: 'all', evals: {}, analysis: {}, S: null, book: {}, prog: {},
   target: 100, paused: false, running: false, epoch: 0, engA: null, engI: null, depth: 10, syncing: false,
-  dirty: new Set(), trainMode: 'pz', alerted: false,
+  dirty: new Set(), trainMode: 'home', alerted: false,
 };
 const DEFAULTS = { max: 300, target: 100, tc: 'all', lastTs: 0, lastSync: 0 };
 const newId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -552,7 +552,7 @@ function recompute() {
 }
 // Re-render only what is on screen; other tabs render when opened.
 function markDirty() {
-  for (const k of ['stats', 'improve', 'history']) st.dirty.add(k);
+  for (const k of ['stats', 'train', 'history']) st.dirty.add(k);
   renderVisible();
   updateProgress();
   pz.poke(); dr.poke(); ghRecord();
@@ -562,7 +562,7 @@ function renderVisible() {
   if (st.dirty.has(t)) {
     st.dirty.delete(t);
     if (t === 'stats') renderStats();
-    else if (t === 'improve') renderImprove();
+    else if (t === 'train') { if (st.trainMode === 'home') trainHome(); }
     else if (t === 'history') hv.renderList();
   }
 }
@@ -588,7 +588,7 @@ async function loadProfile(pid) {
   st.prog = pls.get('prog', {});
   renderHeader();
   refilter();
-  pz.reset(); dr.reset(); hv.reset(); pl.load();
+  pz.reset(); dr.reset(); hv.reset(); pl.load(); setTrainMode('home', false);
   const elo = st.S.medianRating; if (elo) { $('gh-elo').value = Math.round(elo / 50) * 50; $('gh-elo-val').textContent = $('gh-elo').value; }
   fillSettings();
   runAnalysis();
@@ -987,19 +987,299 @@ const dr = {
     $('dr-info').innerHTML = infoCard(r, true); $('dr-info').hidden = false;
   },
 };
-function setTrainMode(m) {
+// Train has a home (today's session card) and four full views: the session, its finish screen, all mistakes, and Rush.
+function setTrainMode(m, nav = true) {
   st.trainMode = m;
-  document.querySelectorAll('#view-train [data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
-  $('pz-panel').hidden = m !== 'pz'; $('dr-panel').hidden = m !== 'dr'; $('pz-filter').hidden = $('pz-order').hidden = m !== 'pz';
-  if (m === 'pz' && dr.state !== 'idle') dr.stop();
+  $('tr-home').hidden = m !== 'home'; $('tr-bar').hidden = m === 'home' || m === 'dsdone';
+  $('ds-panel').hidden = m !== 'ds'; $('ds-done').hidden = m !== 'dsdone';
+  $('pz-panel').hidden = m !== 'pz'; $('dr-panel').hidden = m !== 'dr';
+  $('pz-filter').hidden = $('pz-order').hidden = m !== 'pz';
+  if (m !== 'dr' && dr.state !== 'idle') dr.stop();
+  if (m === 'home') trainHome();
   dr.bestText();
+  if (!nav) return;
   if (location.hash !== '#train') location.hash = '#train';
+  window.scrollTo(0, 0);
 }
 function initTrain() {
-  pz.init(); dr.init();
-  document.querySelector('#view-train .seg').onclick = e => { const b = e.target.closest('[data-mode]'); if (b) setTrainMode(b.dataset.mode); };
+  pz.init(); dr.init(); initDaily();
+  setTrainMode('home', false);
 }
 
+
+/* ---------- Train: today's session ----------
+   Each day: one theme (a mistake type), five of your own positions of that type.
+   The theme rotates by itself, weighted toward the types you make most; you can swap it.
+   A position you get wrong goes to the back of the queue, and the session ends when every one is solved.
+   Finishing keeps the streak going and unlocks Rush. */
+const DS_N = 5;
+// What to look for, per mistake type: the session prompt and the short Rush hint.
+const DS_ASK = {
+  hung: 'Find a move that keeps your pieces safe.', fork: 'Find a move that does not walk into a fork.',
+  mate_in: 'Find a move that keeps your king safe.', mate_miss: 'There is a forced mate. Find it.',
+  free: 'There is free material. Take it.', tactic: 'Look at checks, captures and threats first.', quiet: 'No trick here. Find a better plan.',
+};
+const RUSH_HINT = {
+  hung: 'Keep your pieces safe', fork: 'Watch out for a fork', mate_in: 'Your king is in danger', mate_miss: 'There is a mate',
+  free: 'Something is free to take', tactic: 'Check, capture or threat', quiet: 'Improve a piece',
+};
+const themeName = k => (CAT_HELP[k] || { title: C.CATS[k]?.label || 'Mistakes' }).title;
+function seeded(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return () => { h ^= h << 13; h >>>= 0; h ^= h >> 17; h ^= h << 5; h >>>= 0; return h / 4294967296; }; }
+function dsStreak() { const s = pls.get('dstreak', { n: 0, last: '' }); return s.last === today() || s.last === yesterday() ? s.n : 0; }
+
+const ds = {
+  stage: null, rec: null, solvedNow: false, failedNow: false, tok: 0,
+  init() {
+    this.stage = new Stage($('ds-stage'), {
+      onMove: x => this.onMove(x),
+      onHint: (e, fen) => { if (this.rec && fen === this.rec.fen && !this.solvedNow) this.reveal('Hint used, so this one comes back at the end.'); },
+    });
+    $('ds-hint').onclick = () => this.hint();
+    $('ds-show').onclick = () => this.reveal();
+    $('ds-next').onclick = () => this.next();
+  },
+  pool() { return (st.S?.puzzles || []).filter(r => st.byId[r.gid]); },
+  key: r => r.gid + ':' + r.ply,
+  cats() { const n = {}; for (const r of this.pool()) n[r.cat] = (n[r.cat] || 0) + 1; return n; },
+  // Weighted toward the most common types; avoids yesterday's theme when there is another choice.
+  pickTheme() {
+    const n = this.cats(), prev = pls.get('dsprev', ''), rnd = seeded(today() + (st.p?.id || ''));
+    // prefer types with a full set of positions, so the whole session stays on one theme
+    let ks = C.CAT_ORDER.filter(k => n[k] >= DS_N); if (!ks.length) ks = C.CAT_ORDER.filter(k => n[k]);
+    if (ks.length > 1) ks = ks.filter(k => k !== prev);
+    const tot = ks.reduce((a, k) => a + n[k], 0); let x = rnd() * tot;
+    for (const k of ks) { x -= n[k]; if (x <= 0) return k; }
+    return ks[0] || null;
+  },
+  // Unsolved and often-missed positions first, then the ones you have not seen for longest.
+  pickSet(cat) {
+    const seen = pls.get('dsseen', {}), rnd = seeded(today() + cat);
+    const score = r => { const p = st.prog[this.key(r)] || { ok: 0, fail: 0 }; return (p.ok - p.fail) * 10 + (p.ok ? 5 : 0); };
+    const order = arr => arr.map(r => [score(r), seen[this.key(r)] || '', rnd(), r]).sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) || a[2] - b[2]).map(x => x[3]);
+    const pool = this.pool(), mine = order(pool.filter(r => r.cat === cat));
+    const pick = mine.slice(0, DS_N);
+    if (pick.length < DS_N) for (const r of order(pool.filter(r => r.cat !== cat))) { if (pick.length >= DS_N) break; pick.push(r); }
+    return pick.map(r => this.key(r));
+  },
+  today(make = true) {
+    let d = pls.get('daily', null);
+    if (d && d.date === today() && d.pid === st.p?.id) return d;
+    if (!make || !this.pool().length) return null;
+    const cat = this.pickTheme(); if (!cat) return null;
+    const keys = this.pickSet(cat);
+    d = { date: today(), pid: st.p?.id, cat, keys, queue: keys.slice(), st: {}, first: {}, done: false, t0: 0, ms: 0 };
+    pls.set('daily', d); return d;
+  },
+  save(d) { pls.set('daily', d); },
+  setTheme(cat) {
+    const keys = this.pickSet(cat), old = this.today(false);
+    const d = { date: today(), pid: st.p?.id, cat, keys, queue: keys.slice(), st: {}, first: {}, done: false, t0: 0, ms: 0, manual: true, streaked: old?.streaked || false };
+    this.save(d); trainHome();
+  },
+  recOf(k) { const [gid, ply] = [k.slice(0, k.lastIndexOf(':')), +k.slice(k.lastIndexOf(':') + 1)]; return this.pool().find(r => r.gid === gid && r.ply === ply) || null; },
+  start() {
+    const d = this.today(); if (!d) return;
+    // positions that vanished (a profile change, a filter) are dropped from the queue
+    d.queue = d.queue.filter(k => this.recOf(k)); if (!d.t0) d.t0 = Date.now(); this.save(d);
+    setTrainMode('ds');
+    if (!d.queue.length) return this.finish();
+    this.load(d.queue[0]);
+  },
+  dots(d) {
+    const base = d.keys.map(k => { const s = d.st[k]; const cur = this.rec && this.key(this.rec) === k;
+      return `<span class="d ${s === 'ok' ? 'ok' : s === 'bad' ? 'bad' : s === 'fixed' ? 'ok fixed' : ''}${cur ? ' cur' : ''}"></span>`; }).join('');
+    const back = d.keys.filter(k => d.st[k] === 'bad').map(() => '<span class="d back" title="Comes back at the end"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></span>').join('');
+    return base + back;
+  },
+  head(d) {
+    const solved = d.keys.filter(k => d.st[k] === 'ok' || d.st[k] === 'fixed').length, retry = d.keys.filter(k => d.st[k] === 'bad').length;
+    $('ds-theme').textContent = themeName(d.cat);
+    $('ds-count').textContent = `${Math.min(solved + 1, d.keys.length)} of ${d.keys.length}` + (retry ? ` · ${retry} to retry` : '');
+    $('ds-dots').innerHTML = this.dots(d);
+  },
+  load(k) {
+    const d = this.today(false), r = this.recOf(k); if (!d || !r) return this.next(true);
+    this.rec = r; this.solvedNow = false; this.failedNow = false; this.hinted = false; this.tok++;
+    const g = st.byId[r.gid], col = r.fen.split(' ')[1], opp = oppOf(g, C.userColor(g, st.user));
+    this.stage.setGame({ fens: g.fens, moves: g.moves, evals: st.evals[g.id], anchor: r.ply, orient: col, userColor: col, marks: badPlies(st.analysis[g.id]), anchorNote: 'the position', quiet: true });
+    const moveNo = Math.floor(r.ply / 2) + 1, again = d.st[k] === 'bad';
+    $('ds-ask').innerHTML = `${col === 'w' ? 'White' : 'Black'} to move. ${esc(DS_ASK[r.cat] || 'Find a better move.')}
+      <small>${again ? '<b class="again">Second try.</b> ' : ''}From your game vs <b>${esc(opp.name)}</b> · ${esc(g.tcLabel || '')} · move ${moveNo}. You played <b class="red">${esc(r.san)}</b> here${r.sev ? ', a ' + r.sev : ''}.</small>`;
+    $('ds-next').hidden = true; $('ds-show').hidden = $('ds-hint').hidden = false;
+    $('ds-note').textContent = 'Step back with ‹ to see how the game got here.';
+    this.fb('', 'Your move.');
+    this.head(d); window.scrollTo(0, 0);
+  },
+  fb(cls, html) { const el = $('ds-fb'); el.className = 'fb ' + cls; el.innerHTML = html; },
+  line(r) { const s = pvSan(r.fen, r.pv); return s.length ? ` Line: <span class="mono">${esc(s.join(' '))}</span>` : ''; },
+  // A position is solved by the right first move. Anything else sends it to the back of the queue.
+  settle(ok) {
+    const d = this.today(false), r = this.rec; if (!d || !r) return;
+    const k = this.key(r), p = st.prog[k] = st.prog[k] || { ok: 0, fail: 0 }; ok ? p.ok++ : p.fail++; pls.set('prog', st.prog);
+    const seen = pls.get('dsseen', {}); seen[k] = today(); pls.set('dsseen', seen);
+    if (!(k in d.first)) d.first[k] = ok && !this.hinted;
+    d.queue = d.queue.filter(x => x !== k);
+    if (ok) d.st[k] = d.st[k] === 'bad' ? 'fixed' : 'ok';
+    else { d.st[k] = 'bad'; d.queue.push(k); }
+    this.save(d); this.head(d);
+    $('ds-next').hidden = false; $('ds-show').hidden = $('ds-hint').hidden = true;
+    $('ds-next').textContent = d.queue.length ? 'Next' : 'Finish';
+  },
+  async onMove({ first, after, mv }) {
+    const r = this.rec; if (!r || !first || this.solvedNow || this.failedNow) return;
+    const tok = ++this.tok, uci = mv.from + mv.to + (mv.promotion || '');
+    let ok = r.best.slice(0, 4) === uci.slice(0, 4), loss = null;
+    if (!ok && uci !== r.uci && st.engI) {
+      this.fb('', 'Checking ' + esc(mv.san) + '…');
+      const t = C.terminalEval(after);
+      const e = t ? (t.lost ? { mate: -1 } : { cp: 0, mate: null }) : await st.engI.analyse(after, st.depth);
+      if (this.rec !== r || tok !== this.tok) return;
+      loss = r.wpB - (100 - C.winPct(e)); ok = loss < 6;
+    }
+    if (ok) {
+      this.solvedNow = true; this.settle(true);
+      const alt = r.best.slice(0, 4) === uci.slice(0, 4) ? '' : ` The engine preferred ${esc(sanOf(r.fen, r.best))}.`;
+      return this.fb('good', `<strong>${esc(mv.san)}</strong> ✓${this.hinted ? ' (with a hint)' : ''}.${alt}${this.line(r)}`);
+    }
+    this.failedNow = true; this.settle(false);
+    const why = uci === r.uci ? 'is the move you played in the game' : loss != null ? `gives up about ${Math.round(loss)} points of win chance` : 'is not the engine move';
+    this.fb('bad', `<strong>${esc(mv.san)}</strong> ${why}. Best was <strong>${esc(sanOf(r.fen, r.best))}</strong>. This one comes back at the end.${this.line(r)}`);
+    const s = this.stage; s.arrow = [r.best.slice(0, 2), r.best.slice(2, 4)]; s.show();
+  },
+  // Soft hint: light up the piece that should move. Counts against "first try", but keeps the position in play.
+  hint() {
+    const r = this.rec; if (!r || this.solvedNow || this.failedNow) return;
+    this.hinted = true;
+    const sq = this.stage.root.querySelector(`[data-sq="${r.best.slice(0, 2)}"]`); if (sq) sq.classList.add('hintsq');
+    this.fb('warn', `Move the highlighted piece. ${esc(CAT_HELP[r.cat]?.rule || '')}`);
+  },
+  reveal(msg) {
+    const r = this.rec; if (!r || this.solvedNow || this.failedNow) return;
+    this.failedNow = true; this.tok++; this.settle(false);
+    const s = this.stage; s.vari = []; s.idx = s.main.anchor; s.arrow = [r.best.slice(0, 2), r.best.slice(2, 4)]; s.show();
+    this.fb('warn', `${msg ? esc(msg) + ' ' : ''}Best was <strong>${esc(sanOf(r.fen, r.best))}</strong>. It comes back at the end.${this.line(r)}`);
+  },
+  next(skip) {
+    const d = this.today(false); if (!d) return setTrainMode('home');
+    if (!d.queue.length) return this.finish();
+    this.load(d.queue[0]);
+  },
+  finish() {
+    const d = this.today(false); if (!d) return setTrainMode('home');
+    if (!d.done) {
+      d.done = true; d.ms = Date.now() - (d.t0 || Date.now());
+      const s = pls.get('dstreak', { n: 0, last: '' });
+      if (s.last !== today()) { s.n = s.last === yesterday() ? s.n + 1 : 1; s.last = today(); pls.set('dstreak', s); }
+      pls.set('dsprev', d.cat); this.save(d);
+    }
+    this.rec = null; setTrainMode('dsdone');
+    const first = d.keys.filter(k => d.first[k]).length, tr = themeTrend(d.cat);
+    $('ds-done').innerHTML = `
+      <div class="donehead"><div class="ring"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <h1>Session done</h1><p class="dim">${esc(themeName(d.cat))} · ${d.keys.length} of ${d.keys.length}</p></div>
+      <div class="dots center">${d.keys.map(() => '<span class="d ok"></span>').join('')}</div>
+      <div class="stats3">
+        <div class="st"><b>${first}/${d.keys.length}</b><span>first try</span></div>
+        <div class="st"><b>${FLAME}${dsStreak()}</b><span>day streak</span></div>
+        <div class="st"><b>${mmss(Math.round(d.ms / 1000))}</b><span>time</span></div>
+      </div>
+      ${trendCard(d.cat, tr)}
+      <div class="btns col"><button class="btn primary big" type="button" data-go="dr">${BOLT} Play Rush</button><button class="btn quiet" type="button" data-home>Done for today</button></div>`;
+    window.scrollTo(0, 0);
+  },
+};
+
+const FLAME = '<svg class="ic flame" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.6 3.6 5.5 5.6 5.5 11a5.5 5.5 0 0 1-11 0c0-2.6 1.4-4.3 2.6-5.4.2 1.8 1 2.9 2.1 3.4C10.7 8.8 11 5.6 12 2.5z" fill="#f2a33a"/></svg>';
+const BOLT = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2.5L5 13.5h6l-1 8 8.5-11h-6z" fill="#e6c84a"/></svg>';
+const LOCK = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>';
+
+// Mistakes of one type per analysed game, week by week (last 6 weeks that had games).
+function themeTrend(cat) {
+  const wk = ts => { const d = new Date(ts); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+  const games = {}, bad = {};
+  for (const g of st.games) { if (!st.analysis[g.id] || !g.ts) continue; const w = wk(g.ts); games[w] = (games[w] || 0) + 1; }
+  for (const r of st.S?.puzzles || []) { const g = st.byId[r.gid]; if (!g || !g.ts || r.cat !== cat) continue; const w = wk(g.ts); bad[w] = (bad[w] || 0) + 1; }
+  const weeks = Object.keys(games).map(Number).sort((a, b) => a - b).slice(-6);
+  const pts = weeks.map(w => (bad[w] || 0) / games[w]);
+  if (pts.length < 2) return { pts, change: null };
+  const last = pts[pts.length - 1], before = pts.slice(0, -1).reduce((a, b) => a + b, 0) / (pts.length - 1);
+  return { pts, change: before ? Math.round(100 * (last - before) / before) : null };
+}
+function spark(pts, w, h) {
+  if (pts.length < 2) return '';
+  const mx = Math.max(...pts, 0.01), xy = (v, i) => [i * (w - 6) / (pts.length - 1) + 3, h - 4 - (v / mx) * (h - 10)];
+  const p = pts.map((v, i) => xy(v, i).map(n => n.toFixed(1)).join(',')).join(' '), [lx, ly] = xy(pts[pts.length - 1], pts.length - 1);
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${p}" fill="none" stroke="#81b64c" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3.4" fill="#81b64c"/></svg>`;
+}
+const changeText = c => c == null ? '' : c <= 0 ? `<span class="good">${c}%</span>` : `<span class="bad">+${c}%</span>`;
+function trendCard(cat, tr) {
+  if (tr.pts.length < 2) return `<div class="card trend"><b>${esc(themeName(cat))} per game</b><p class="dim">The weekly trend shows up once you have games from two different weeks.</p></div>`;
+  return `<div class="card trend"><div class="row"><b>${esc(themeName(cat))} per game</b><span class="grow"></span>${changeText(tr.change)}</div>
+    ${spark(tr.pts, 300, 64)}<div class="axis"><span>${tr.pts.length} weeks ago</span><span>this week</span></div></div>`;
+}
+
+/* ---------- Train home: today's session on top, then streak and trend, then Rush and all mistakes ---------- */
+function trainHome() {
+  const el = $('tr-home'); if (!el) return;
+  if (!st.p) { el.innerHTML = '<div class="empty"><strong>Add a profile to start</strong></div>'; return; }
+  const S = st.S, d = ds.today();
+  if (!d) {
+    el.innerHTML = `<div class="empty"><strong>Today's session needs analysed games</strong>${S && S.games ? 'The engine is still reading your games. Your first session appears once a few mistakes have been found.' : 'Tap sync at the top to fetch your games.'}</div>`;
+    return;
+  }
+  const n = ds.cats(), tot = Object.values(n).reduce((a, b) => a + b, 0), share = tot ? Math.round(100 * (n[d.cat] || 0) / tot) : 0;
+  const rank = C.CAT_ORDER.filter(k => n[k]).sort((a, b) => n[b] - n[a]).indexOf(d.cat) + 1;
+  const solved = d.keys.filter(k => d.st[k] === 'ok' || d.st[k] === 'fixed').length, started = Object.keys(d.st).length > 0;
+  const first = d.keys.filter(k => d.first[k]).length, tr = themeTrend(d.cat), streak = dsStreak();
+  const btn = d.done ? `<button class="btn big done" type="button" id="ds-again">✓ Done for today · practise again</button>`
+    : `<button class="btn primary big" type="button" id="ds-start">${started ? `Continue · ${solved} of ${d.keys.length} solved` : `Start today's ${d.keys.length}`}</button>`;
+  const opts = C.CAT_ORDER.filter(k => n[k]).map(k => `<option value="${k}"${k === d.cat ? ' selected' : ''}>${esc(themeName(k))} (${n[k]})</option>`).join('');
+  const W = S && S.analysed ? weaknesses(S) : [];
+  const why = W.map((w, i) => w.kind === 'clock'
+    ? `<li><span class="rk">${i + 1}</span><div><b>The clock</b><span>${w.behind > 4 ? `${Math.round(w.behind)}s behind your opponents by move ${w.mv}` : 'Losing games on time'}. A good move now beats the best move with ten seconds left.</span><a href="#train" data-go="dr">Train speed in Rush</a></div></li>`
+    : `<li><span class="rk">${i + 1}</span><div><b>${esc(themeName(w.key))}</b><span>${Math.round(100 * w.score)}% of your mistakes. ${esc(CAT_HELP[w.key].rule)}</span>
+        <a href="#train" data-theme="${w.key}">Make it today's theme</a>${CAT_HELP[w.key].links.slice(0, 1).map(([t, u]) => ` · <a href="${LI}${u}" target="_blank" rel="noopener">${esc(t)} on Lichess</a>`).join('')}</div></li>`).join('');
+  const html = `
+    <div class="card hero">
+      <div class="row"><span class="chip">Today's session</span><span class="grow"></span>
+        <label class="lnk">Change theme<select id="ds-theme-pick" aria-label="Change today's theme">${opts}</select></label></div>
+      <div class="theme">${esc(themeName(d.cat))}</div>
+      <div class="sub">${share}% of your mistakes${rank === 1 ? ' · your #1 weakness' : rank ? ` · #${rank} of your weaknesses` : ''}</div>
+      <div class="dots">${ds.dots(d)}</div>
+      ${btn}
+      <div class="tip"><b>Tip:</b> ${esc(CAT_HELP[d.cat]?.rule || '')}</div>
+    </div>
+    <div class="stats3">
+      <div class="st"><b>${FLAME}${streak}</b><span>day streak</span></div>
+      <div class="st"><b class="${d.done ? '' : 'dimv'}">${d.done ? `${first}/${d.keys.length}` : '–'}</b><span>today's score</span></div>
+      <div class="st"><b class="sm">${tr.pts.length >= 2 ? spark(tr.pts, 70, 26) : '<span class="dimv">–</span>'}</b><span>${tr.change != null ? `${tr.change > 0 ? '+' : ''}${tr.change}% this week` : 'weekly trend'}</span></div>
+    </div>
+    <div class="two">
+      <button class="btn mid${d.done ? '' : ' locked'}" type="button" id="tr-rush">${BOLT}<b>Rush</b><span>${d.done ? `Best ${pls.get('rushbest', 0) || '–'}` : `${LOCK}after today's ${d.keys.length}`}</span></button>
+      <button class="btn mid" type="button" id="tr-all"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><b>All mistakes</b><span>${tot} positions</span></button>
+    </div>
+    <p class="locknote" id="tr-locknote" hidden>Rush unlocks after today's ${d.keys.length}. <a href="#train" data-go="dr">Play anyway</a></p>
+    ${why ? `<details class="why"><summary><span>Why this theme?</span><span class="lnk">Your weaknesses, ranked</span></summary><ol>${why}</ol></details>` : ''}`;
+  // Analysis keeps calling this while games are read: redraw only when something changed, and keep what was open.
+  if (html === el._html) return;
+  const keep = { why: el.querySelector('details.why')?.open, lock: el.querySelector('#tr-locknote') && !el.querySelector('#tr-locknote').hidden };
+  el.innerHTML = el._html = html;
+  if (keep.why && el.querySelector('details.why')) el.querySelector('details.why').open = true;
+  if (keep.lock && !d.done) $('tr-locknote').hidden = false;
+}
+function initDaily() {
+  ds.init();
+  $('tr-home').addEventListener('click', e => {
+    if (e.target.closest('#ds-start')) return ds.start();
+    if (e.target.closest('#ds-again')) { setTrainMode('pz'); const d = ds.today(false); if (d) pz.setFilter(d.cat); return; }
+    if (e.target.closest('#tr-all')) return setTrainMode('pz');
+    if (e.target.closest('#tr-rush')) { const d = ds.today(false); if (d && !d.done) { $('tr-locknote').hidden = false; return; } return setTrainMode('dr'); }
+    const t = e.target.closest('[data-theme]'); if (t) { e.preventDefault(); ds.setTheme(t.dataset.theme); window.scrollTo(0, 0); }
+  });
+  $('tr-home').addEventListener('change', e => { if (e.target.id === 'ds-theme-pick') ds.setTheme(e.target.value); });
+  $('ds-done').addEventListener('click', e => { if (e.target.closest('[data-home]')) setTrainMode('home'); });
+  $('tr-back').onclick = () => setTrainMode('home');
+}
 
 /* ---------- Play: named bots and the ghost ---------- */
 // Five early masters of shatranj, from the Abbasid court. Ratings are rough targets for the engine.
@@ -1938,7 +2218,7 @@ function initStats() {
 }
 
 
-/* ---------- Improve ---------- */
+/* ---------- Weaknesses: ranking and tips (shown inside Train) ---------- */
 const LI = 'https://lichess.org';
 const CAT_HELP = {
   hung: { title: 'Pieces left hanging', rule: 'Before I let go of a piece: what does it stop defending, and what attacks the square it lands on?',
@@ -1983,73 +2263,8 @@ function weaknesses(S) {
 }
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const yesterday = () => { const d = new Date(Date.now() - 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-function planState() { const p = pls.get('plan', null); return p && p.date === today() ? p : { date: today(), done: [false, false, false, false, false] }; }
-function streakNow() { const s = pls.get('streak', { n: 0, last: '' }); return s.last === today() || s.last === yesterday() ? s.n : 0; }
-
-function renderImprove() {
-  const S = st.S, el = $('improve-body');
-  if (!S || !S.analysed) {
-    el.innerHTML = `<div class="empty"><strong>Your plan needs analysed games</strong>${S && S.games ? 'The engine is still reading your games. The plan appears after the first few are analysed.' : 'Tap sync at the top to fetch your games.'}</div>`;
-    return;
-  }
-  const W = weaknesses(S), topCat = W.find(w => w.kind === 'cat'), clockW = W.find(w => w.kind === 'clock');
-  const user = st.p && st.p.platform === 'lichess' ? st.user : '';
-  const cards = W.map((w, i) => {
-    if (w.kind === 'clock') {
-      const ev = [];
-      if (w.behind > 4) ev.push(`<strong>${Math.round(w.behind)}s</strong> behind your opponents by move ${w.mv}`);
-      if (S.lostOnTime) ev.push(`<strong>${S.lostOnTime}</strong> of ${S.loss} losses on time` + (S.flaggedWinning ? `, ${S.flaggedWinning} from a better position` : ''));
-      return `<div class="card fix"><div class="rank">${i + 1}</div><div><h2>The clock</h2><p class="ev">${ev.join(' · ')}</p>
-        <p class="tipp">Time is costing you games that the board was not. Play your opening moves from memory without stopping, and when two moves both look fine, play the first safe one. A good move now beats the best move with ten seconds left. Give yourself a hard cap: no single move over 10 seconds before move 15.</p>
-        <div class="btns"><a class="btn primary" href="#train" data-go="dr">Rush</a><a class="btn" href="${LI}/storm" target="_blank" rel="noopener">Lichess Puzzle Storm</a><a class="btn" href="${LI}/racer" target="_blank" rel="noopener">Lichess Puzzle Racer</a></div></div></div>`;
-    }
-    const h = CAT_HELP[w.key];
-    return `<div class="card fix"><div class="rank">${i + 1}</div><div><h2>${esc(h.title)}</h2><p class="ev"><strong>${w.n}</strong> of ${w.total} blunders and mistakes (${Math.round(100 * w.score)}%) in ${S.analysed} games</p>
-      <p class="tipp">${esc(h.tip)}</p>
-      <div class="btns"><a class="btn primary" href="#train" data-go="pz:${w.key}">Replay these ${w.n} positions</a>${h.links.map(([t, u]) => `<a class="btn" href="${LI}${u}" target="_blank" rel="noopener">${esc(t)}</a>`).join('')}</div></div></div>`;
-  }).join('');
-
-  // secondary notes
-  const notes = [];
-  const ph = Object.entries(S.phase).filter(([, v]) => v.n >= 30).sort((a, b) => C.rate(b[1]) - C.rate(a[1]));
-  if (ph.length > 1 && C.rate(ph[0][1]) > 1.25 * C.rate(ph[ph.length - 1][1])) notes.push(`Your error rate is highest in the <strong>${C.PHASES[ph[0][0]].toLowerCase()}</strong> (${fmt1(C.rate(ph[0][1]))} per 100 moves). <a href="${LI}${PHASE_LINK[ph[0][0]][1]}" target="_blank" rel="noopener">${PHASE_LINK[ph[0][0]][0]} on Lichess</a>`);
-  const op = Object.values(S.openings).filter(o => o.n >= 3).sort((a, b) => a.pts / a.n - b.pts / b.n)[0];
-  if (op && op.pts / op.n < 0.4) notes.push(`You score <strong>${Math.round(100 * op.pts / op.n)}%</strong> in the ${esc(op.name)} over ${op.n} games. <a href="${LI}/opening" target="_blank" rel="noopener">Look it up in the Lichess opening explorer</a> or <a href="${LI}/study/search?q=${encodeURIComponent(op.name)}" target="_blank" rel="noopener">find a study on it</a>.`);
-  const long = S.think.t8, quick = S.think.t1;
-  if (long && quick && long.n >= 8 && quick.n >= 8 && C.rate(long) >= 0.85 * C.rate(quick)) notes.push(`Moves you spend 8 seconds or more on go wrong about as often as quick ones (${fmt1(C.rate(long))} against ${fmt1(C.rate(quick))} per 100), so the long thinks are not buying accuracy.`);
-  if (user) notes.push(`Lichess keeps its own numbers on you: <a href="${LI}/insights/${encodeURIComponent(user)}" target="_blank" rel="noopener">Chess Insights</a> and your <a href="${LI}/training/dashboard/30" target="_blank" rel="noopener">puzzle dashboard</a> show which puzzle themes you fail most.`);
-
-  // daily plan
-  const h = topCat ? CAT_HELP[topCat.key] : CAT_HELP.tactic, key = topCat ? topCat.key : 'tactic';
-  const rule = clockW && W[0] === clockW ? 'No move over 10 seconds before move 15.' : h.rule;
-  const tcCount = {}; for (const g of st.games) tcCount[g.tcLabel] = (tcCount[g.tcLabel] || 0) + 1;
-  const mainTc = (Object.entries(tcCount).sort((a, b) => b[1] - a[1])[0] || ['3+0'])[0];
-  const blocks = [
-    [10, 'Warm up on Lichess', `${h.links[0][0]}. Go for accuracy, not speed.`, `<a href="${LI}${h.links[0][1]}" target="_blank" rel="noopener">Open on Lichess</a>`],
-    [15, 'Fix your own blunders here', `Replay your "${C.CATS[key].label.toLowerCase()}" positions until the right move feels obvious.`, `<a href="#train" data-go="pz:${key}">Open the positions</a>`],
-    [10, clockW ? 'Speed work, twice as important for you' : 'Speed work', 'A few Rush runs here, or three runs of Puzzle Storm on Lichess.', `<a href="#train" data-go="dr">Rush</a> · <a href="${LI}/storm" target="_blank" rel="noopener">Puzzle Storm</a>`],
-    [20, `Play ${esc(mainTc)} games with one rule`, `Today's rule: ${rule}`, st.p.platform === 'chesscom' ? `<a href="https://www.chess.com/play/online" target="_blank" rel="noopener">Play on Chess.com</a>` : `<a href="${LI}/" target="_blank" rel="noopener">Play on Lichess</a>`],
-    [5, 'Review one loss', 'Open your latest loss in History and step through where it turned, or replay a blunder position against the ghost.', `<a href="#history">History</a> · <a href="#ghost">Play the ghost</a>`],
-  ];
-  const ps = planState(), sn = streakNow(), doneN = ps.done.filter(Boolean).length;
-  el.innerHTML = `
-    <h1 style="margin-bottom:4px">Three things to <em>fix</em></h1><p class="dim" style="margin-bottom:14px">Ranked from ${plural(S.analysed, 'analysed game')}. Work on them in this order.</p>
-    <div class="fixes">${cards || '<div class="empty">No clear weaknesses in the games analysed so far.</div>'}</div>
-    ${notes.length ? `<div class="card" style="margin-bottom:20px"><h2>Also worth knowing</h2><ul class="notes">${notes.map(n => `<li>${n}</li>`).join('')}</ul></div>` : ''}
-    <h2 style="font-size:22px;font-weight:900">Today's hour</h2>
-    <div class="card plan">
-      <div class="planhead"><span class="streak"><b>${sn}</b> day streak</span><span class="count">${doneN} of 5 done today</span></div>
-      ${blocks.map((b, i) => `<label class="pb${ps.done[i] ? ' done' : ''}"><input type="checkbox" id="plan-${i}" data-plan="${i}"${ps.done[i] ? ' checked' : ''}><span class="min">${b[0]} min</span><span class="what"><b>${esc(b[1])}</b><span>${esc(b[2])}</span><span class="go">${b[3]}</span></span></label>`).join('')}
-      <p class="note">Tick all five to keep the streak. Once a week, load your newest games on the My games tab so the plan follows what you are getting wrong now.</p>
-    </div>`;
-}
+// Links anywhere that jump into Train: data-go="dr" (Rush) or "pz:<type>" (all mistakes of a type).
 function initImprove() {
-  $('improve-body').addEventListener('change', e => {
-    const i = e.target.dataset?.plan; if (i == null) return;
-    const ps = planState(); ps.done[+i] = e.target.checked; pls.set('plan', ps);
-    if (ps.done.every(Boolean)) { const s = pls.get('streak', { n: 0, last: '' }); if (s.last !== today()) { s.n = s.last === yesterday() ? s.n + 1 : 1; s.last = today(); pls.set('streak', s); } }
-    renderImprove();
-  });
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-go]'); if (!a) return;
     const go = a.dataset.go;
@@ -2209,10 +2424,11 @@ async function deleteProfile(pid) {
 }
 
 /* ---------- tabs ---------- */
-const TABS = ['train', 'play', 'history', 'analyse', 'stats', 'improve', 'settings', 'setup'];
+const TABS = ['train', 'play', 'history', 'analyse', 'stats', 'settings', 'setup'];
 function currentTab() {
   let h = location.hash.replace('#', '');
   if (h === 'ghost') h = 'play';
+  if (h === 'improve') h = 'train';   // Improve now lives inside Train
   if (!st.profiles.length) return 'setup';
   return TABS.includes(h) ? h : 'train';
 }
@@ -2251,6 +2467,7 @@ async function migrate() {
 
 /* ---------- boot ---------- */
 async function boot() {
+  window.kish = { st, ds, pz, dr };   // handle for the browser console and tests
   initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); initStats(); initImprove(); initSettings(); su.init();
   await idb.open();
   await migrate();

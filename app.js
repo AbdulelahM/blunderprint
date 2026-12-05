@@ -1607,6 +1607,8 @@ const hv = {
     $('h-more').onclick = () => { this.shown += 40; this.renderList(); };
     $('h-back').onclick = () => this.close();
     $('h-analyse').onclick = () => { const g = st.byId[this.gid]; if (g) an.openGame(g, this.stage.vari.length ? this.stage.idx : this.stage.idx); };
+    // "What did Magnus play here?": the game in Analyse at this move, with the followed player's panel in view
+    $('h-follow').onclick = async () => { const g = st.byId[this.gid]; if (!g) return; an.openGame(g, this.stage.idx); setTimeout(() => $('an-fol').scrollIntoView({ block: 'start', behavior: 'smooth' }), 400); };
     $('h-list').onclick = e => { const b = e.target.closest('[data-g]'); if (b) this.open(b.dataset.g); };
     $('h-moves').onclick = e => { const b = e.target.closest('[data-i]'); if (b) this.stage.goto(+b.dataset.i); };
   },
@@ -1687,6 +1689,7 @@ const hv = {
     let labels = null;
     if (ev) { if (book.pos) labels = C.labelMoves(g, ev, f => !!book.at(f)); else book.load().then(() => { if (book.pos && this.gid === g.id) this.fill(); }); }
     this.stage.setLabels(labels);
+    fol.ready().then(() => { const p = fol.player(); $('h-follow').hidden = !p; if (p) $('h-follow').textContent = `What did ${fol.shortName(p)} play here?`; });
     // stats
     const accMe = mine ? C.accuracyOf(mine) : null, accOpp = theirs ? C.accuracyOf(theirs) : null;
     const cnt = s => mine ? mine.filter(r => r.sev === s).length : '–';
@@ -1862,6 +1865,7 @@ const an = {
     const box = $('an-moves'), on = box.querySelector('.on');
     if (on) { const top = on.offsetTop - box.offsetTop; if (top < box.scrollTop) box.scrollTop = top - 6; else if (top + on.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + on.offsetHeight - box.clientHeight + 6; }
     this.showOpening();
+    if (fol.list) fol.render();
     $('an-fen').value = this.fen();
     $('an-row').classList.toggle('off', !this.engineOn());
   },
@@ -1941,7 +1945,7 @@ const an = {
       `<button class="btn quiet" type="button" data-open="${b.id}">Open</button><button class="btn quiet" type="button" data-del="${b.id}" aria-label="Delete ${esc(b.name)}">✕</button></div>`).join('')
       : '<div class="note">Saved boards show up here.</div>';
   },
-  onShow() { if (!this.shown) { this.shown = true; this.show(); } else this.analyse(); },
+  onShow() { if (!this.shown) { this.shown = true; this.show(); } else this.analyse(); fol.onShow(); },
   onHide() { if (st.engX) { this.tok++; st.engX.stop(); } },
   async importImage(file) {
     this.note('', 'Reading the screenshot…');
@@ -2058,6 +2062,270 @@ const ed = {
     an.load({ start: fen, moves: [], idx: 0, orient: this.orient }, true);
     $('an-name').value = '';
     this.close();
+  },
+};
+
+/* ---------- Follow a player: how Magnus (or anyone on Chess.com) plays each position ----------
+   Their public Chess.com games are downloaded once, month by month, in the background, and kept small:
+   the moves, a few details, and a fingerprint of each of the first 30 positions. From those Kish builds
+   an opening tree on the device, so looking up a position is instant and works offline.
+   Nothing here runs at start-up; it wakes up the first time the panel is shown. */
+const FOL_PLIES = 30, FOL_STALE = 12 * 3600e3, FOL_TCS = ['bullet', 'blitz', 'rapid', 'daily'];
+const FOL_TC_NAME = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', daily: 'Daily' };
+const FOL_DEFAULT = [{ user: 'magnuscarlsen', name: 'MagnusCarlsen', short: 'Magnus' }];
+const FOL_DRAW = new Set(['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient']);
+// Same fingerprint as the opening book: placement, side to move, castling.
+function posH(fen) {
+  const k = fen.split(' ').slice(0, 3).join(' ');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h;
+}
+const folHex = h => h.toString(16).padStart(8, '0');
+const folDate = t => t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '?';
+function pgnSans(pgn) {
+  // skip the [Tag "…"] header lines; clock comments like {[%clk 0:02:59]} also contain brackets
+  const body = pgn.replace(/^\s*(\[[^\]\n]*\]\s*\n)+/, '').replace(/\{[^}]*\}/g, ' ').replace(/\([^)]*\)/g, ' ').replace(/\$\d+/g, ' ');
+  return body.split(/\s+/).filter(t => t && !/^\d+\.+$/.test(t) && !/^\d+\.{3}$/.test(t) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t)).map(t => t.replace(/^\d+\.+/, ''));
+}
+function folTc(tc) {
+  if (!tc) return '';
+  if (tc.includes('/')) { const d = +tc.split('/')[1]; return d >= 86400 ? `${Math.round(d / 86400)} day` : 'Daily'; }
+  const [b, i] = tc.split('+'); const m = +b / 60;
+  return `${m >= 1 ? Math.round(m) : m.toFixed(1).replace(/^0/, '')}+${i || 0}`;
+}
+
+const fol = {
+  list: null, cur: null, data: {}, trees: {}, busy: {}, status: {}, side: 'his',
+  shortName(p) { return p.short || p.name; },
+  player(u = this.cur) { return (this.list || []).find(p => p.user === u) || null; },
+  async ready() {
+    if (this.list) return;
+    this.list = (await idb.get('follow:list')) || FOL_DEFAULT.map(p => ({ ...p }));
+    this.cur = devGet('fol-cur', this.list[0]?.user || null);
+    if (!this.player()) this.cur = this.list[0]?.user || null;
+  },
+  saveList() { return idb.set('follow:list', this.list.map(({ user, name, short, months, synced, n }) => ({ user, name, short, months, synced, n }))); },
+  tcs() { return devGet('fol-tc', FOL_TCS); },
+  // All stored games of a player, newest first, loaded once per session.
+  async games(u) {
+    if (this.data[u]) return this.data[u];
+    const p = this.player(u), out = [];
+    for (const m of (p?.months || []).slice().sort().reverse()) { const a = await idb.get(`follow:g:${u}:${m}`); if (a) out.push(...a); }
+    return (this.data[u] = out);
+  },
+  // One compact record per game. Skips other variants and games from a set-up position.
+  record(g, u) {
+    if (g.rules !== 'chess' || !g.pgn || /\[SetUp "1"\]/.test(g.pgn)) return null;
+    const w = g.white || {}, b = g.black || {}, col = (w.username || '').toLowerCase() === u ? 'w' : 'b', me = col === 'w' ? w : b, op = col === 'w' ? b : w;
+    const sans = pgnSans(g.pgn); if (!sans.length) return null;
+    const c = new Chess(), h = new Uint32Array(Math.min(FOL_PLIES, sans.length) + 1); h[0] = posH(c.fen());
+    let k = 0;
+    for (; k < h.length - 1; k++) { try { c.move(sans[k]); } catch (e) { break; } h[k + 1] = posH(c.fen()); }
+    return {
+      url: g.url, t: (g.end_time || 0) * 1000, c: col, tc: g.time_class, tl: folTc(g.time_control),
+      o: op.username || '?', or: op.rating || 0, r: me.rating || 0,
+      s: me.result === 'win' ? 1 : FOL_DRAW.has(me.result) ? .5 : 0,
+      f: sans.slice(0, k), h: h.slice(0, k + 1), san: sans.join(' '),
+    };
+  },
+  async fetchJson(url) {
+    for (let i = 0; i < 6; i++) {
+      let r; try { r = await fetch(url, { cache: 'no-store' }); } catch (e) { throw new Error('offline'); }
+      if (r.status === 429) { await new Promise(res => setTimeout(res, 3000 * (i + 1))); continue; }   // Chess.com asks us to slow down
+      if (r.status === 404 || r.status === 410) return null;
+      if (!r.ok) throw new Error('Chess.com answered ' + r.status);
+      return r.json();
+    }
+    throw new Error('Chess.com is busy, try again later');
+  },
+  // Newest months first, so recent games show up early. Finished months are never fetched again.
+  async sync(u = this.cur, force = false) {
+    const p = this.player(u); if (!p || this.busy[u]) return;
+    if (!force && p.synced && Date.now() - p.synced < FOL_STALE) return;
+    this.busy[u] = true; this.status[u] = { text: 'Checking Chess.com…' }; this.render();
+    try {
+      const arch = await this.fetchJson(`https://api.chess.com/pub/player/${encodeURIComponent(u)}/games/archives`);
+      if (!arch) throw new Error('No Chess.com player called ' + p.name);
+      const months = (arch.archives || []).map(a => a.match(/(\d{4})\/(\d{2})$/)).filter(Boolean).map(m => m[1] + '/' + m[2]).reverse();
+      const now = new Date(), curM = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+      const done = new Set(p.months || []), todo = months.filter(m => !done.has(m) || m === curM);
+      let i = 0;
+      for (const m of todo) {
+        i++; this.status[u] = { text: `Downloading ${this.shortName(p)}'s games: ${m.replace('/', '-')}`, pct: i / todo.length }; this.render();
+        const j = await this.fetchJson(`https://api.chess.com/pub/player/${encodeURIComponent(u)}/games/${m}`);
+        const recs = [];
+        for (const [n, g] of ((j && j.games) || []).entries()) {
+          const r = this.record(g, u); if (r) recs.push(r);
+          if (n % 4 === 3) await new Promise(res => setTimeout(res, 0));        // keep the app responsive
+        }
+        recs.sort((a, b) => b.t - a.t);
+        await idb.set(`follow:g:${u}:${m}`, recs);
+        const had = done.has(m);
+        if (!had) { done.add(m); p.months = [...done]; }
+        if (this.data[u]) {                                                    // add this month to what is already loaded
+          const arr = had ? this.data[u].filter(g => !recs.some(r => r.url === g.url)) : this.data[u];
+          this.data[u] = arr.concat(recs).sort((a, b) => b.t - a.t);
+        }
+        if (i % 15 === 0 || i === todo.length) { delete this.trees[u]; p.n = (await this.games(u)).length; await this.saveList(); this.render(); }
+        await new Promise(res => setTimeout(res, 250));                        // one request at a time, politely
+      }
+      p.synced = Date.now(); p.n = (await this.games(u)).length; delete this.trees[u]; await this.saveList();
+      this.status[u] = null;
+    } catch (e) {
+      this.status[u] = { text: e.message === 'offline' ? 'Offline. The games you already have still work.' : e.message, err: true };
+    }
+    this.busy[u] = false; this.render();
+  },
+  // Opening tree per colour: position -> moves played there -> results (from the followed player's side).
+  async tree(u = this.cur) {
+    const tcs = this.tcs(), key = tcs.join(',');
+    if (this.trees[u] && this.trees[u].key === key) return this.trees[u];
+    if (this.building && this.building.key === u + '|' + key) return this.building.p;
+    const job = { key: u + '|' + key }; this.building = job;
+    job.p = (async () => {
+    const games = await this.games(u), T = { key, w: new Map(), b: new Map(), games, n: 0, rep: {} };
+    const on = new Set(tcs);
+    for (let gi = 0; gi < games.length; gi++) {
+      if (gi % 500 === 499) await new Promise(res => setTimeout(res, 0));       // let the screen breathe
+      const g = games[gi];
+      if (!on.has(g.tc)) continue;
+      T.n++;
+      const map = T[g.c];
+      for (let k = 0; k < g.f.length; k++) {
+        let mv = map.get(g.h[k]); if (!mv) map.set(g.h[k], mv = new Map());
+        let e = mv.get(g.f[k]); if (!e) mv.set(g.f[k], e = { n: 0, w: 0, d: 0, l: 0, g: [] });
+        e.n++; g.s === 1 ? e.w++ : g.s === .5 ? e.d++ : e.l++;
+        if (e.g.length < 6) e.g.push(gi);                                        // games are newest first
+      }
+    }
+    if (this.building === job) this.building = null;
+    return (this.trees[u] = T);
+    })();
+    return job.p;
+  },
+  // Their most-played openings by colour, named with the opening book.
+  repertoire(T, col) {
+    if (T.rep[col]) return T.rep[col];
+    const agg = new Map();
+    T.games.forEach((g, gi) => {
+      if (g.c !== col || !T.key.split(',').includes(g.tc)) return;
+      let name = null, at = 0;
+      for (let k = Math.min(g.h.length - 1, 16); k >= 1; k--) { const v = book.pos && book.pos[folHex(g.h[k])]; if (v) { name = book.names[+v.slice(3)]; at = k; break; } }
+      if (!name) return;
+      const fam = name.split(':')[0];                                             // "Sicilian Defense: Najdorf" -> "Sicilian Defense"
+      let a = agg.get(fam); if (!a) agg.set(fam, a = { name: fam, n: 0, s: 0, gi, at });
+      a.n++; a.s += g.s;
+    });
+    return (T.rep[col] = [...agg.values()].sort((a, b) => b.n - a.n).slice(0, 5));
+  },
+  async onShow() {
+    await this.ready(); await book.load();
+    this.render();
+    if (this.cur) this.sync(this.cur);
+  },
+  // Re-draw for the board's current position (called by Analyse on every move).
+  async render() {
+    const el = $('fol-body'); if (!el || !this.list) return;
+    const p = this.player(), tok = (this.rtok = (this.rtok || 0) + 1);
+    this.renderHead(p);
+    if (!p) { el.innerHTML = '<p class="dim">Follow a Chess.com player to see how they play each position.</p>'; return; }
+    const T = await this.tree(); if (tok !== this.rtok) return;
+    const st8 = this.status[p.user];
+    if (!T.games.length) { el.innerHTML = `<p class="dim">${st8 ? 'The first results appear as soon as the newest month arrives.' : `No games of ${esc(this.shortName(p))} yet.`}</p>`; return; }
+    const fen = an.fen(), toMove = fen.split(' ')[1], other = toMove === 'w' ? 'b' : 'w', who = esc(this.shortName(p));
+    const his = T[toMove].get(posH(fen)), vs = T[other].get(posH(fen));
+    const side = this.side === 'vs' && vs ? 'vs' : his ? 'his' : vs ? 'vs' : 'his';
+    const mv = side === 'his' ? his : vs, colName = c => c === 'w' ? 'White' : 'Black';
+    const tabs = `<div class="folside">
+      <button type="button" data-side="his" class="${side === 'his' ? 'on' : ''}"${his ? '' : ' disabled'}>${who} as ${colName(toMove)}</button>
+      <button type="button" data-side="vs" class="${side === 'vs' ? 'on' : ''}"${vs ? '' : ' disabled'}>Against ${who}</button></div>`;
+    let rows = '', gamesHtml = '';
+    if (mv) {
+      const list = [...mv.entries()].sort((a, b) => b[1].n - a[1].n), tot = list.reduce((a, [, e]) => a + e.n, 0);
+      rows = list.slice(0, 8).map(([san, e], i) => {
+        const pc = x => Math.round(100 * x / e.n);
+        return `<button type="button" class="folrow${i < 3 && side === 'his' && e.n / tot >= .1 && e.n >= 3 ? ' top' : ''}" data-san="${esc(san)}">
+          <b>${esc(san)}</b><span class="share">${Math.round(100 * e.n / tot)}%</span><span class="cnt">${e.n.toLocaleString()}</span>
+          <span class="fwdl" title="${who}: ${pc(e.w)}% won, ${pc(e.d)}% drawn, ${pc(e.l)}% lost"><i class="w" style="width:${pc(e.w)}%">${pc(e.w) >= 18 ? pc(e.w) + '%' : ''}</i><i class="d" style="width:${pc(e.d)}%"></i><i class="l" style="width:${pc(e.l)}%">${pc(e.l) >= 18 ? pc(e.l) + '%' : ''}</i></span></button>`;
+      }).join('');
+      const gi = [...new Set(list.flatMap(([, e]) => e.g))].sort((a, b) => a - b).slice(0, 5);
+      gamesHtml = gi.length ? `<div class="folgames"><div class="dim sm">${who}'s games from here</div>${gi.map(i => { const g = T.games[i];
+        return `<button type="button" class="folgame" data-g="${i}"><span class="res r${g.s === 1 ? 'w' : g.s === .5 ? 'd' : 'l'}">${g.s === 1 ? 'Won' : g.s === .5 ? 'Drew' : 'Lost'}</span>
+          <span class="who">vs ${esc(g.o)}${g.or ? ` (${g.or})` : ''}</span><span class="dim">${esc(g.tl)} · ${folDate(g.t)}</span></button>`; }).join('')}</div>` : '';
+    }
+    const none = `<p class="dim">${who} never reached this position in ${T.n.toLocaleString()} games${T.n < T.games.length ? ' with these time controls' : ''}.</p>`;
+    // top openings are worked out only once the section is opened
+    const rep = !this.repOpen ? '<p class="dim sm">Tap to see the openings he plays most.</p>' : ['w', 'b'].map(c => { const r = this.repertoire(T, c); return r.length ? `<div><div class="dim sm">As ${colName(c)}</div>${r.map(o => `<button type="button" class="folop" data-op="${o.gi}:${o.at}"><span>${esc(o.name)}</span><span class="dim">${o.n.toLocaleString()} · ${Math.round(100 * o.s / o.n)}%</span></button>`).join('')}</div>` : ''; }).join('');
+    el.innerHTML = (his || vs ? tabs + `<div class="folrows">${rows}</div>` + gamesHtml : none)
+      + (rep ? `<details class="folrep"${this.repOpen ? ' open' : ''}><summary>${who}'s top openings</summary><div class="folrepcols">${rep}</div></details>` : '');
+  },
+  renderHead(p) {
+    const pick = $('fol-pick'); if (!pick) return;
+    $('fol-name').textContent = p ? this.shortName(p) : 'Follow a player';
+    pick.innerHTML = (this.list || []).map(q => `<option value="${esc(q.user)}"${p && q.user === p.user ? ' selected' : ''}>${esc(this.shortName(q))}</option>`).join('') + '<option value="+">＋ Follow a player…</option>' + (this.list?.length ? '<option value="-">Manage players…</option>' : '');
+    $('fol-n').textContent = p && p.n ? `${p.n.toLocaleString()} games` : '';
+    const on = new Set(this.tcs());
+    $('fol-tcs').innerHTML = FOL_TCS.map(t => `<button type="button" data-tc="${t}" class="${on.has(t) ? 'on' : ''}">${FOL_TC_NAME[t]}</button>`).join('');
+    const s = p && this.status[p.user], el = $('fol-status');
+    el.hidden = !s && !(p && p.synced);
+    el.className = 'folstatus' + (s && s.err ? ' err' : '');
+    el.innerHTML = s ? `${esc(s.text)}${s.pct != null ? `<span class="track"><span class="fill" style="width:${Math.round(100 * s.pct)}%"></span></span>` : ''}`
+      : p && p.synced ? `Updated ${folDate(p.synced)} · <button type="button" class="linkbtn" data-a="resync">Update now</button>` : '';
+  },
+  async add(name) {
+    name = (name || '').trim().replace(/^@/, ''); if (!name) return;
+    const u = name.toLowerCase();
+    if (this.player(u)) { this.cur = u; devSet('fol-cur', u); return this.render(); }
+    $('fol-add-msg').textContent = 'Looking up ' + name + '…';
+    let j; try { j = await this.fetchJson(`https://api.chess.com/pub/player/${encodeURIComponent(u)}`); } catch (e) { $('fol-add-msg').textContent = 'Could not reach Chess.com. Try again when you are online.'; return; }
+    if (!j) { $('fol-add-msg').textContent = `No Chess.com player called ${name}.`; return; }
+    this.list.push({ user: u, name: j.username || name, short: j.username || name, months: [] });
+    this.cur = u; devSet('fol-cur', u); await this.saveList();
+    $('fol-add').hidden = true; $('fol-add-msg').textContent = ''; $('fol-add-name').value = '';
+    this.render(); this.sync(u, true);
+  },
+  async remove(u) {
+    const p = this.player(u); if (!p) return;
+    for (const m of p.months || []) await idb.del(`follow:g:${u}:${m}`);
+    this.list = this.list.filter(q => q.user !== u); delete this.data[u]; delete this.trees[u];
+    if (this.cur === u) { this.cur = this.list[0]?.user || null; devSet('fol-cur', this.cur); }
+    await this.saveList(); this.renderManage(); this.render();
+  },
+  renderManage() {
+    $('fol-manage').innerHTML = (this.list || []).map(p => `<div class="anrow"><span>${esc(p.name)}</span><span class="dim">${(p.n || 0).toLocaleString()} games</span><span class="grow"></span><button type="button" class="btn quiet" data-rm="${esc(p.user)}">Remove</button></div>`).join('') || '<p class="dim">Nobody followed yet.</p>';
+  },
+  // Open one of their games on the Analyse board at the position you were looking at.
+  async openGame(i, ply) {
+    const T = await this.tree(), g = T.games[i]; if (!g) return;
+    const c = new Chess(), uci = [];
+    for (const s of g.san.split(' ')) { try { const m = c.move(s); uci.push(m.from + m.to + (m.promotion || '')); } catch (e) { break; } }
+    if (ply == null) { const h = posH(an.fen()); ply = Math.max(0, [...g.h].indexOf(h)); }
+    an.load({ start: START_FEN, moves: uci, idx: ply, orient: g.c }, false);
+    an.note('', `${esc(this.shortName(this.player()))} vs ${esc(g.o)}${g.or ? ` (${g.or})` : ''}, ${esc(g.tl)}, ${folDate(g.t)} · ${g.s === 1 ? 'won' : g.s === .5 ? 'drawn' : 'lost'} · <a href="${esc(g.url)}" target="_blank" rel="noopener">on Chess.com</a>`);
+    window.scrollTo(0, 0);
+  },
+  init() {
+    const box = $('an-fol');
+    box.addEventListener('click', e => {
+      const r = e.target.closest('[data-san]'); if (r) return an.move(r.dataset.san);
+      const g = e.target.closest('[data-g]'); if (g) return this.openGame(+g.dataset.g);
+      const o = e.target.closest('[data-op]'); if (o) { const [gi, at] = o.dataset.op.split(':').map(Number); return this.openGame(gi, at); }
+      const s = e.target.closest('[data-side]'); if (s && !s.disabled) { this.side = s.dataset.side; return this.render(); }
+      const t = e.target.closest('[data-tc]');
+      if (t) { let on = this.tcs(); on = on.includes(t.dataset.tc) ? on.filter(x => x !== t.dataset.tc) : on.concat(t.dataset.tc); if (!on.length) return; devSet('fol-tc', FOL_TCS.filter(x => on.includes(x))); return this.render(); }
+      if (e.target.closest('[data-a="resync"]')) return this.sync(this.cur, true);
+      const rm = e.target.closest('[data-rm]'); if (rm) return this.remove(rm.dataset.rm);
+    });
+    box.addEventListener('toggle', e => { if (e.target.classList?.contains('folrep') && this.repOpen !== e.target.open) { this.repOpen = e.target.open; if (this.repOpen) this.render(); } }, true);
+    $('fol-pick').onchange = e => {
+      const v = e.target.value;
+      if (v === '+') { $('fol-add').hidden = false; $('fol-manage').hidden = true; $('fol-add-name').focus(); this.renderHead(this.player()); return; }
+      if (v === '-') { $('fol-manage').hidden = false; $('fol-add').hidden = true; this.renderManage(); this.renderHead(this.player()); return; }
+      this.cur = v; devSet('fol-cur', v); this.render(); this.sync(v);
+    };
+    $('fol-add-go').onclick = () => this.add($('fol-add-name').value);
+    $('fol-add-name').onkeydown = e => { if (e.key === 'Enter') this.add($('fol-add-name').value); };
   },
 };
 
@@ -2476,8 +2744,8 @@ async function migrate() {
 
 /* ---------- boot ---------- */
 async function boot() {
-  window.kish = { st, ds, pz, dr };   // handle for the browser console and tests
-  initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); initStats(); initImprove(); initSettings(); su.init();
+  window.kish = { st, ds, pz, dr, fol };   // handle for the browser console and tests
+  initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); initStats(); initImprove(); initSettings(); su.init();
   await idb.open();
   await migrate();
   st.profiles = ls.get('profiles', []);

@@ -2757,58 +2757,89 @@ function initImprove() {
 /* ---------- What's new: a pop-up after an update, listing what changed with links to each ---------- */
 // Newest release first. Add a release here when pushing changes people will notice; `id` must be new each time.
 // go: where "Show me" takes you (a tab, optionally a element to scroll to).
+// One entry per change. rel: the update it shipped in (newer updates sort later as text). imp: how big it is
+// (the biggest show first). s: one short line. go: where tapping it takes you (a tab, then an element to show).
 const NEWS = [
-  { id: '2026-12-06b', date: '6 December', items: [
-    { ic: 'slide', t: 'Board fits your window', d: 'The board now sizes itself to fit your screen, so a half-screen laptop window shows the whole board and both clocks without zooming.', go: ['play'] },
-    { ic: 'sound', t: 'Sound beside the board', d: 'Mute or change the volume right next to the board while you play. The slider now goes much quieter too.', go: ['play'] },
-    { ic: 'arrow', t: 'New arrows', d: 'Thicker, Chess.com-style arrows, and knight arrows now bend into an L. Pick orange, blue or purple in Settings.', go: ['settings', 'look-arrows'] },
-  ] },
-  { id: '2026-12-06', date: '6 December', items: [
-    { ic: 'bot', t: 'Bots that play like people', d: 'Every bot now plays like a real player at its level, mistakes and all. New lineup from 700 up to a 2700 boss, with ratings measured in test games.', go: ['play'] },
-    { ic: 'slide', t: 'Smoother games', d: 'Pieces slide into place, and a piece in your hand stays there when the bot moves.', go: ['play'] },
-    { ic: 'sound', t: 'Move sounds', d: 'Moves, captures, checks, castling and more. Turn them off or change the volume in Settings.', go: ['settings', 's-snd'] },
-    { ic: 'clock', t: 'Premove warning', d: 'Each premove costs 0.1 s, as on Chess.com. Your clock now pulses orange when your queued premoves need more time than you have.', go: ['play'] },
-  ] },
+  { rel: '2026-12-06b', imp: 8, ic: 'fit', t: 'Board fits your window', s: 'No more zooming in half-screen windows.', go: ['play'] },
+  { rel: '2026-12-06b', imp: 6, ic: 'arrow', t: 'New arrows', s: 'Bent knight arrows, 3 colours in Settings.', go: ['settings', 'look-arrows'] },
+  { rel: '2026-12-06b', imp: 4, ic: 'sound', t: 'Volume by the board', s: 'Mute or adjust right beside the board.', go: ['play'] },
+  { rel: '2026-12-06', imp: 10, ic: 'bot', t: 'Bots that play like people', s: 'Human-style bots from 700 to a 2700 boss.', go: ['play'] },
+  { rel: '2026-12-06', imp: 7, ic: 'slide', t: 'Smoother games', s: 'Pieces slide, and held pieces stay put.', go: ['play'] },
+  { rel: '2026-12-06', imp: 7, ic: 'sound', t: 'Move sounds', s: 'Moves, captures, checks and more.', go: ['settings', 's-snd'] },
+  { rel: '2026-12-06', imp: 3, ic: 'clock', t: 'Premove warning', s: 'Your clock pulses when premoves won’t fit.', go: ['play'] },
+  { rel: '2026-12-04', imp: 9, ic: 'follow', t: 'Follow Magnus', s: 'See what Magnus plays in any position.', go: ['analyse', 'an-fol'] },
+  { rel: '2026-12-04', imp: 8, ic: 'train', t: "Today's 5", s: 'Five of your own mistakes, every day.', go: ['train'] },
+  { rel: '2026-12-04', imp: 5, ic: 'rush', t: 'Easier Rush start', s: 'Warm-up positions with a theme hint.', go: ['train'] },
+  { rel: '2026-11-30', imp: 6, ic: 'label', t: 'Move labels', s: 'Brilliant to Blunder on every move.', go: ['history'] },
+  { rel: '2026-11-30', imp: 4, ic: 'book', t: 'Opening names', s: 'Named as you play in Analyse.', go: ['analyse'] },
 ];
+const NEWS_DAYS = 7;
 const NEWS_IC = {
   bot: '<path d="M12 3v3M7 9h10a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3z"/><circle cx="9.5" cy="14" r="1.2" fill="currentColor"/><circle cx="14.5" cy="14" r="1.2" fill="currentColor"/>',
   slide: '<path d="M4 12h12M12 7l5 5-5 5"/><path d="M4 7v10" opacity=".5"/>',
   sound: '<path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>',
   arrow: '<path d="M5 19V9h9"/><path d="M11 5l4 4-4 4"/>',
+  fit: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9l-2 3 2 3M16 9l2 3-2 3"/>',
+  follow: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+  train: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>',
+  rush: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+  label: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
+  book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/>',
   clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 3h6"/>',
 };
+const relDay = r => new Date(r.slice(0, 10) + 'T12:00:00');
+const newestRel = () => NEWS.reduce((m, x) => x.rel > m ? x.rel : m, '');
+const nwIcon = ic => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${NEWS_IC[ic] || ''}</svg>`;
 const news = {
-  // Releases you haven't seen. A brand-new user has nothing to catch up on, so they start "seen".
-  unseen() {
-    const seen = devGet('news-seen', null);
-    if (seen == null) { if (!st.profiles.length) { devSet('news-seen', NEWS[0].id); return []; } return NEWS.slice(0, 1); }
-    const i = NEWS.findIndex(r => r.id === seen);
-    return i < 0 ? NEWS.slice(0, 1) : NEWS.slice(0, i);
+  // Changes from the last week, biggest first.
+  recent() { const cut = Date.now() - NEWS_DAYS * 864e5; return NEWS.filter(x => relDay(x.rel) >= cut).sort((a, b) => b.imp - a.imp || (b.rel > a.rel ? 1 : -1)); },
+  seen() { return devGet('news-seen', null); },
+  isNew(x) { const s = this.seen(); return !s || x.rel > s; },
+  // Show the pop-up when there's an update you haven't seen. A brand-new user has nothing to catch up on.
+  pending() {
+    const s = this.seen();
+    if (s == null && !st.profiles.length) { devSet('news-seen', newestRel()); return false; }
+    return !s || newestRel() > s;
   },
-  open(rel) {
-    if (!rel || !rel.length) return;
-    const items = rel.flatMap(r => r.items), date = rel[0].date;
-    const el = $('news');
+  go(x) {
+    const [tab, target] = x.go || []; if (!tab) return;
+    location.hash = '#' + tab;
+    if (target) setTimeout(() => { const t = $(target); if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); const c = t.closest('.sndrow, .sw, .card, .folpanel') || t; c.classList.add('nw-flash'); setTimeout(() => c.classList.remove('nw-flash'), 1600); } }, 250);
+  },
+  // The pop-up: the biggest change as a feature, the rest as short rows underneath.
+  open() {
+    const items = this.recent(); if (!items.length) return;
+    const [top, ...rest] = items, el = $('news'), tag = x => this.isNew(x) ? '<span class="nw-new">New</span>' : '';
     el.innerHTML = `<div class="nw-card" role="dialog" aria-modal="true" aria-labelledby="nw-h">
-      <div class="nw-top"><span class="nw-tag">New in Kish</span><span class="nw-date">${esc(date)}</span></div>
-      <h2 id="nw-h">What's new</h2>
-      <div class="nw-list">${items.map((x, i) => `<div class="nw-it"><span class="nw-ic nw-${x.ic}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${NEWS_IC[x.ic] || ''}</svg></span>
-        <div><b>${esc(x.t)}</b><p>${esc(x.d)}</p>${x.go ? `<button type="button" class="nw-go" data-i="${i}">Show me ›</button>` : ''}</div></div>`).join('')}</div>
+      <div class="nw-top"><h2 id="nw-h">What's new</h2><span class="nw-date">Last ${NEWS_DAYS} days</span></div>
+      <button type="button" class="nw-feat" data-i="0"><span class="nw-ic nw-${top.ic}">${nwIcon(top.ic)}</span><span class="nw-tx"><b>${esc(top.t)}${tag(top)}</b><span>${esc(top.s)}</span></span><i>Show me ›</i></button>
+      <div class="nw-rows">${rest.map((x, i) => `<button type="button" class="nw-row" data-i="${i + 1}"><span class="nw-ic sm nw-${x.ic}">${nwIcon(x.ic)}</span><span class="nw-tx"><b>${esc(x.t)}${tag(x)}</b><span>${esc(x.s)}</span></span><i>›</i></button>`).join('')}</div>
       <button type="button" class="btn primary big nw-ok" id="nw-ok">Got it</button></div>`;
     el.hidden = false; document.body.classList.add('nw-open');
-    const close = () => { el.hidden = true; el.innerHTML = ''; document.body.classList.remove('nw-open'); devSet('news-seen', NEWS[0].id); };
+    const close = () => { el.hidden = true; el.innerHTML = ''; document.body.classList.remove('nw-open'); devSet('news-seen', newestRel()); removeEventListener('keydown', onKey); this.renderSide(); };
+    const onKey = e => { if (e.key === 'Escape' && !el.hidden) close(); };
+    addEventListener('keydown', onKey);
     el.onclick = e => {
       if (e.target === el || e.target.closest('#nw-ok')) return close();
-      const b = e.target.closest('.nw-go'); if (!b) return;
-      const [tab, target] = items[+b.dataset.i].go; close();
-      location.hash = '#' + tab;
-      if (target) setTimeout(() => { const t = $(target); if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); const c = t.closest('.sndrow, .sw, .card'); if (c) { c.classList.add('nw-flash'); setTimeout(() => c.classList.remove('nw-flash'), 1600); } } }, 250);
+      const b = e.target.closest('[data-i]'); if (!b) return;
+      close(); this.go(items[+b.dataset.i]);
     };
-    const onKey = e => { if (e.key === 'Escape') { removeEventListener('keydown', onKey); if (!el.hidden) close(); } }; addEventListener('keydown', onKey);
   },
-  // On launch: show what's new once, but never in the middle of a game.
-  check() { if (!gh.on) this.open(this.unseen()); },
-  init() { $('s-news').onclick = () => this.open(NEWS.slice(0, 1)); },
+  // The week's changes kept in view: in the sidebar on a laptop, at the bottom of Train on a phone.
+  renderSide() {
+    const items = this.recent().slice(0, 5);
+    const html = !items.length ? '' : `<div class="nws-h"><b>This week</b><button type="button" class="nws-all">See all</button></div>` +
+      items.map((x, i) => `<button type="button" class="nws-it${this.isNew(x) ? ' new' : ''}" data-i="${i}"><span class="nw-ic xs nw-${x.ic}">${nwIcon(x.ic)}</span><span>${esc(x.t)}</span></button>`).join('');
+    for (const id of ['news-side', 'news-home']) {
+      const el = $(id); if (!el) continue;
+      if (el.innerHTML !== html) el.innerHTML = html;
+      el.hidden = !items.length;
+      el.onclick = e => { if (e.target.closest('.nws-all')) return this.open(); const b = e.target.closest('[data-i]'); if (b) this.go(items[+b.dataset.i]); };
+    }
+  },
+  // On launch: show the pop-up once per update, never in the middle of a game.
+  check() { this.renderSide(); if (!gh.on && this.pending()) this.open(); },
+  init() { $('s-news').onclick = () => this.open(); },
 };
 
 /* ---------- setup (add a profile) ---------- */

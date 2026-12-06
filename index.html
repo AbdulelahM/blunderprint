@@ -197,15 +197,38 @@ input[type=file] { font-size: 14px; color: var(--dim); }
 .nw-top { display: flex; justify-content: space-between; align-items: center; }
 .nw-tag { background: rgba(129,182,76,.16); color: var(--good); font-weight: 900; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; padding: 4px 10px; border-radius: 99px; }
 .nw-date { color: var(--dim); font-weight: 800; font-size: 13px; }
-.nw-card h2 { margin: 0; font-size: 26px; }
-.nw-list { display: grid; gap: 14px; }
-.nw-it { display: grid; grid-template-columns: 40px 1fr; gap: 12px; align-items: start; }
+.nw-card h2 { margin: 0; font-size: 24px; }
+.nw-feat, .nw-row, .nws-it, .nws-all { font: inherit; color: inherit; border: 0; cursor: pointer; text-align: left; }
+.nw-feat { display: grid; grid-template-columns: 52px 1fr; gap: 14px; align-items: center; background: var(--raise); border-radius: 14px; padding: 14px; }
+.nw-feat .nw-ic { width: 52px; height: 52px; border-radius: 14px; background: #2b2a27; }
+.nw-feat .nw-ic svg { width: 28px; height: 28px; }
+.nw-feat b { font-size: 18px; font-weight: 900; }
+.nw-feat i { grid-column: 2; font-style: normal; color: var(--good); font-weight: 900; font-size: 14px; margin-top: -6px; }
+.nw-tx { display: grid; gap: 2px; min-width: 0; }
+.nw-tx > span { color: var(--dim); font-weight: 700; font-size: 14px; }
+.nw-rows { display: grid; }
+.nw-row { display: grid; grid-template-columns: 34px 1fr 12px; gap: 12px; align-items: center; background: none; padding: 9px 4px; border-top: 1px solid var(--rule); }
+.nw-row:hover, .nws-it:hover { background: rgba(255,255,255,.04); }
+.nw-row b { font-size: 15px; font-weight: 900; }
+.nw-row i { font-style: normal; color: var(--dim); font-weight: 900; }
+.nw-ic.sm { width: 34px; height: 34px; border-radius: 10px; } .nw-ic.sm svg { width: 19px; height: 19px; }
+.nw-new { display: inline-block; margin-left: 8px; background: rgba(129,182,76,.18); color: var(--good); font-size: 11px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; vertical-align: 2px; }
+.nws { display: grid; gap: 2px; margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--rule); }
+.nws[hidden] { display: none; }
+.nws-h { display: flex; justify-content: space-between; align-items: center; padding: 0 12px 6px; }
+.nws-h b { font-size: 12px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+.nws-all { background: none; color: var(--good); font-weight: 900; font-size: 13px; padding: 2px 0; }
+.nws-it { display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: center; background: none; padding: 7px 12px; border-radius: 8px; font-weight: 800; font-size: 14px; color: #d6d4d0; position: relative; }
+.nws-it.new::after { content: ""; position: absolute; right: 10px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: var(--good); }
+.nw-ic.xs { width: 26px; height: 26px; border-radius: 7px; } .nw-ic.xs svg { width: 15px; height: 15px; }
+.nws.home { background: var(--panel); border-radius: 10px; border: 0; padding: 12px 6px 8px; margin: 12px 0 0; }
+.nws.home .nws-it { padding: 9px 12px; }
+.nw-fit { color: #8fc6e8; } .nw-follow { color: #e8a0c8; } .nw-train { color: var(--good); } .nw-rush { color: #f2c46a; } .nw-label { color: #6fc3c0; } .nw-book { color: #c9b28a; }
+@media (min-width: 900px) { .nws.home { display: none; } }
+@media (max-width: 899px) { header.top .nws { display: none; } }
 .nw-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--raise); color: var(--ink); }
 .nw-ic svg { width: 22px; height: 22px; }
 .nw-bot { color: #8fc6e8; } .nw-slide { color: var(--good); } .nw-sound { color: #f2c46a; } .nw-clock { color: var(--mistake); } .nw-arrow { color: #ffaa00; }
-.nw-it b { font-size: 16px; font-weight: 900; }
-.nw-it p { margin: 3px 0 0; color: var(--dim); font-size: 14px; font-weight: 700; line-height: 1.4; }
-.nw-go { border: 0; background: none; color: var(--good); font-weight: 900; font-size: 14px; padding: 6px 0 0; cursor: pointer; }
 .nw-ok { width: 100%; justify-content: center; margin-top: 4px; }
 body.nw-open { overflow: hidden; }
 .nw-flash { animation: nwflash 1.6s ease-out; border-radius: 10px; }
@@ -722,6 +745,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
       <a href="#analyse" data-tab="analyse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/><path d="M8 12.5l2-2 1.6 1.4L14 9"/></svg><span>Analyse</span></a>
       <a href="#stats" data-tab="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V11M10 20V5M15 20v-7M20 20V9"/></svg><span>Stats</span></a>
     </nav>
+    <div class="nws" id="news-side" hidden></div>
     <div class="hdr">
       <button class="iconbtn" id="sync-btn" type="button" aria-label="Sync new games" title="Sync new games"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/></svg><span class="lbl">Sync</span></button>
       <span class="syncnote" id="sync-note"></span>
@@ -764,6 +788,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
   <!-- ============ TRAIN ============ -->
   <section class="view" id="view-train">
     <div id="tr-home"></div>
+      <div class="nws home" id="news-home" hidden></div>
 
     <div class="trainbar" id="tr-bar" hidden>
       <button class="btn quiet back" id="tr-back" type="button">‹ Train</button>

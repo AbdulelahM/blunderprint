@@ -1,8 +1,11 @@
 // Kish service worker: keeps the app's files on the device so it opens offline.
 // VERSION changes on every build, which is how a new version gets noticed.
-const VERSION = '719834f2d1c2';
+const VERSION = '8d3cb7c16287';
 const CACHE = 'bp-' + VERSION;
 const FONT_CACHE = 'bp-fonts';
+// The human-style bots (Maia-3, ~27 MB) live in their own cache so app updates don't download them again.
+// The folder name carries the version: a new model ships as maia2/, and the old cache is then dropped.
+const MAIA_DIR = '/maia1/', MAIA_CACHE = 'bp-maia1';
 const CORE = [
   './', './index.html', './app.js', './core.js', './sync.js', './chess.js', './pieces.js', './recog.js', './recog-templates.js', './openings.js',
   './fonts/nunito-latin.woff2', './fonts/nunito-latin-ext.woff2',
@@ -20,7 +23,7 @@ self.addEventListener('message', e => { if (e.data === 'SKIP_WAITING') self.skip
 
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('bp-') && k !== CACHE && k !== FONT_CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if (k.startsWith('bp-') && k !== CACHE && k !== FONT_CACHE && k !== MAIA_CACHE) await caches.delete(k);
     await self.clients.claim();
   })());
 });
@@ -39,6 +42,16 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin !== self.location.origin) return;          // Lichess, Chess.com: always the network
+  if (url.pathname.includes(MAIA_DIR)) {
+    e.respondWith(caches.open(MAIA_CACHE).then(async c => {
+      const hit = await c.match(req, { ignoreSearch: true });
+      if (hit) return hit;
+      const r = await fetch(req);
+      if (r.ok) c.put(req, r.clone());
+      return r;
+    }));
+    return;
+  }
   // App files: saved copy first, so it opens instantly and offline.
   e.respondWith((async () => {
     const c = await caches.open(CACHE);

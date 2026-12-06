@@ -1291,19 +1291,60 @@ function initDaily() {
 }
 
 /* ---------- Play: named bots and the ghost ---------- */
-// Five early masters of shatranj, from the Abbasid court. Ratings are rough targets for the engine.
+// Seven figures from the history of shatranj, weakest to strongest and in date order: two caliphs who loved
+// the game, then the masters. The icon climbs the piece values, with a gold king for the boss. Each one's rating was measured by
+// playing thousands of test games against reference bots with known Lichess blitz ratings (December 2026).
+// ai: how it picks moves.
+//   maia  = Maia-3, a neural net trained on human games: plays the moves a person of that rating tends to play
+//           (temp > 0 picks among them the way real players do, mistakes included).
+//   guard = Maia-3's human move, unless a quick Stockfish check finds it gives away more than `cp` centipawns.
+//   sf    = full Stockfish with a fixed amount of search.
 const BOTS = [
-  { id: 'rabrab', name: 'Rabrab', elo: 1000, pc: 'wp', c1: '#5f8a4a', c2: '#466b37', bio: "One of the top players at the court of caliph al-Ma'mun." },
-  { id: 'adli', name: 'al-Adli', elo: 1500, pc: 'wn', c1: '#3d8580', c2: '#2c6460', bio: 'Wrote the first known book on chess, in 842.' },
-  { id: 'razi', name: 'ar-Razi', elo: 1800, pc: 'wb', c1: '#4f6fa3', c2: '#3a5582', bio: 'Beat al-Adli in 847, in front of the caliph.' },
-  { id: 'lajlaj', name: 'al-Lajlaj', elo: 2100, pc: 'wr', c1: '#7b5e9e', c2: '#5e4680', bio: '"The stammerer", as-Suli\'s best-known pupil.' },
-  { id: 'suli', name: 'as-Suli', elo: 2400, pc: 'wk', c1: '#a8574a', c2: '#844237', bio: 'The greatest player of his age, and a famous teacher.' },
+  { id: 'mamun', name: "al-Ma'mun", elo: 700, pc: 'wp', c1: '#8c7a4c', c2: '#6b5c36', ai: { kind: 'maia', elo: 515, temp: 1 }, bio: 'The caliph said he could rule an empire, but not 32 chessmen.' },
+  { id: 'harun', name: 'Harun al-Rashid', elo: 1000, pc: 'wn', c1: '#9a6440', c2: '#76492c', ai: { kind: 'maia', elo: 640, temp: 1 }, bio: 'The first caliph of his dynasty to play chess, and a great patron of the game.' },
+  { id: 'rabrab', name: 'Rabrab', elo: 1500, pc: 'wb', c1: '#5f8a4a', c2: '#466b37', ai: { kind: 'maia', elo: 1500, temp: 0.9 }, bio: "A master at al-Ma'mun's court. as-Suli ranked him among the greatest." },
+  { id: 'adli', name: 'al-Adli', elo: 1800, pc: 'wr', c1: '#3d8580', c2: '#2c6460', ai: { kind: 'maia', elo: 1900, temp: 0 }, bio: 'Wrote the first known book on chess, in 842.' },
+  { id: 'razi', name: 'ar-Razi', elo: 2100, pc: 'wq', c1: '#4f6fa3', c2: '#3a5582', ai: { kind: 'guard', elo: 2300, depth: 6, cp: 150 }, bio: 'Beat al-Adli in 847, in front of the caliph.' },
+  { id: 'suli', name: 'as-Suli', elo: 2400, pc: 'wk', c1: '#a8574a', c2: '#844237', ai: { kind: 'guard', elo: 2300, depth: 10, cp: 100 }, bio: 'The greatest player of his age, and a famous teacher.' },
+  { id: 'tabrizi', name: 'at-Tabrizi', elo: 2700, pc: 'wk', c1: '#3b3631', c2: '#1d1a17', boss: true, ai: { kind: 'sf', nodes: 15000 }, bio: 'Timur said he had no rival as a ruler, and this man none at chess.' },
 ];
+// Ratings above are on the Lichess scale. For a Chess.com profile they are converted with the
+// ChessGoals survey table (Chess.com blitz vs Lichess blitz), extended in a straight line past its ends.
+const LI_CC = [[1150, 800], [1225, 900], [1300, 1000], [1380, 1100], [1455, 1200], [1530, 1300], [1610, 1400], [1685, 1500], [1760, 1600], [1840, 1700], [1915, 1800], [1990, 1900], [2070, 2000], [2145, 2100], [2220, 2200], [2300, 2300], [2375, 2400]];
+function toChesscom(li) {
+  const T = LI_CC, n = T.length;
+  let i = 0; while (i < n - 2 && li > T[i + 1][0]) i++;
+  const [x0, y0] = T[i], [x1, y1] = T[i + 1];
+  return Math.max(100, Math.round((y0 + (li - x0) * (y1 - y0) / (x1 - x0)) / 50) * 50);
+}
+const botElo = b => (st.p && st.p.platform === 'chesscom') ? toChesscom(b.elo) : b.elo;
+const botSite = () => (st.p && st.p.platform === 'chesscom') ? 'Chess.com' : 'Lichess';
+
+// Maia-3 runs in a worker. The first game against a human-style bot downloads it (about 27 MB, once).
+const mai = {
+  w: null, ready: null, n: 0, cb: new Map(), onProgress: null, failed: false,
+  start() {
+    if (this.ready) return this.ready;
+    try { this.w = new Worker('./maia1/worker.js', { type: 'module' }); }
+    catch (e) { this.failed = true; return (this.ready = Promise.reject(e)); }
+    this.w.onmessage = e => {
+      const m = e.data;
+      if (m.type === 'progress') { if (this.onProgress) this.onProgress(m.loaded, m.total); return; }
+      const c = this.cb.get(m.id); if (!c) return; this.cb.delete(m.id);
+      m.ok ? c.res(m) : c.rej(new Error(m.error));
+    };
+    this.w.onerror = e => { for (const c of this.cb.values()) c.rej(new Error('worker')); this.cb.clear(); };
+    this.ready = this.call({ op: 'load' }).then(() => { devSet('maia-ok', 1); return true; }, err => { this.failed = true; this.ready = null; try { this.w.terminate(); } catch (x) {} this.w = null; throw err; });
+    return this.ready;
+  },
+  call(msg) { return new Promise((res, rej) => { const id = ++this.n; this.cb.set(id, { res, rej }); this.w.postMessage({ id, ...msg }); }); },
+  async move(fen, baseFen, priorMoves, elo, temp) { await this.start(); return (await this.call({ op: 'move', fen, baseFen, priorMoves, elo, temp })).move; },
+};
 const GHOST_CARD = { id: 'ghost', name: 'The Ghost', c1: '#a8a6a2', c2: '#55524e' };
 const STAR8 = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="star8" width="36" height="36" patternUnits="userSpaceOnUse"><g fill="none" stroke="#fff" stroke-width="1.1" opacity=".1"><rect x="9" y="9" width="18" height="18"/><rect x="9" y="9" width="18" height="18" transform="rotate(45 18 18)"/><circle cx="0" cy="0" r="4"/><circle cx="36" cy="0" r="4"/><circle cx="0" cy="36" r="4"/><circle cx="36" cy="36" r="4"/></g></pattern></defs></svg>';
 const LAUREL = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20c-4-1-7-4.5-7-9M12 20c4-1 7-4.5 7-9M5 11c1.5 0 3 1 3.5 2.5M19 11c-1.5 0-3 1-3.5 2.5M6 6.5c1.3.3 2.4 1.3 2.7 2.7M18 6.5c-1.3.3-2.4 1.3-2.7 2.7"/></svg>';
 const GHOST_SVG = '<svg class="pc2" viewBox="0 0 24 24" style="filter:none"><path d="M6 21V11a6 6 0 1 1 12 0v10l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5z" fill="#ecedd1" stroke="#302e2b" stroke-width="1.2"/><circle cx="10" cy="11.5" r="1.1" fill="#302e2b"/><circle cx="14" cy="11.5" r="1.1" fill="#302e2b"/></svg>';
-const botRecs = () => pls.get('bots', {});
+const botRecs = () => pls.get('bots10', {});   // v10 bots start with fresh records
 // Time controls up to 10 minutes, as [minutes, seconds added per move].
 const TC_GROUPS = [['Bullet', [[1, 0], [1, 1], [2, 1]]], ['Blitz', [[3, 0], [3, 2], [5, 0], [5, 3]]], ['Rapid', [[10, 0], [10, 5]]]];
 // A small clock face: the filled part is the minutes out of 10.
@@ -1335,7 +1376,7 @@ const pl = {
     $('gh-back').onclick = () => this.back();
   },
   load() {
-    this.sel = pls.get('plbot', 'adli'); this.col = pls.get('plcol', 'r');
+    this.sel = pls.get('plbot', 'rabrab'); if (this.sel !== 'ghost' && !BOTS.some(b => b.id === this.sel)) this.sel = 'rabrab'; this.col = pls.get('plcol', 'r');
     const old = pls.get('pltc', null);   // v6 kept seconds only
     this.tc = pls.get('pltc2', old == null ? '3+2' : old ? `${old / 60}+0` : '0');
     this.render();
@@ -1354,10 +1395,11 @@ const pl = {
       const r = recs[b.id] || { win: 0, draw: 0, loss: 0 }, n = r.win + r.draw + r.loss, on = this.sel === b.id;
       const bar = n ? `<i style="width:${100 * r.win / n}%;background:var(--good)"></i><i style="width:${100 * r.draw / n}%;background:#77746f"></i><i style="width:${100 * r.loss / n}%;background:var(--blunder)"></i>` : '';
       const nums = n ? `<span class="w">${r.win}W</span><span>${r.draw}D</span><span class="l">${r.loss}L</span>` : '<span>Not played yet</span>';
-      return `<button type="button" class="bc${on ? ' on' : ''}" data-bot="${b.id}" style="--c1:${b.c1};--c2:${b.c2}" aria-pressed="${on}">
-        <span class="ban"><svg class="pt"><rect width="100%" height="100%" fill="url(#star8)"/></svg><span class="lvl">Level ${i + 1}</span><span class="elo">~${b.elo}</span>
+      const e = botElo(b);
+      return `<button type="button" class="bc${on ? ' on' : ''}${b.boss ? ' boss' : ''}" data-bot="${b.id}" style="--c1:${b.c1};--c2:${b.c2}" aria-pressed="${on}">
+        <span class="ban"><svg class="pt"><rect width="100%" height="100%" fill="url(#star8)"/></svg><span class="lvl">${b.boss ? 'Boss' : 'Level ' + (i + 1)}</span><span class="elo">${e}</span>
         <svg class="pc2" viewBox="0 0 40 40"><use href="#${b.pc}"/></svg>${on ? '<span class="chk">✓</span>' : ''}</span>
-        <span class="bd"><span class="nm">${esc(b.name)}<small>~${b.elo}</small></span><span class="bio">${esc(b.bio)}</span>
+        <span class="bd"><span class="nm">${esc(b.name)}<small>${e}</small></span><span class="bio">${esc(b.bio)}</span>
         <span class="rec"><span class="rbar">${bar}</span><span class="rnum">${nums}${r.win > r.loss ? `<span class="bt">${LAUREL} Beaten</span>` : ''}</span></span></span></button>`;
     });
     const g = pls.get('ghost', { win: 0, draw: 0, loss: 0 }), gn = g.win + g.draw + g.loss, gon = this.sel === 'ghost';
@@ -1366,13 +1408,14 @@ const pl = {
       <span class="bd"><span class="nm">The Ghost<small>slider</small></span><span class="bio">Opens like your real opponents. Can start from your blunder positions.</span>
       <span class="rec"><span class="rbar">${gn ? `<i style="width:${100 * g.win / gn}%;background:var(--good)"></i><i style="width:${100 * g.draw / gn}%;background:#77746f"></i><i style="width:${100 * g.loss / gn}%;background:var(--blunder)"></i>` : ''}</span><span class="rnum">${gn ? `<span class="w">${g.win}W</span><span>${g.draw}D</span><span class="l">${g.loss}L</span> · ` : ''}<span>Takebacks allowed</span></span></span></span></button>`);
     $('pl-bots').innerHTML = STAR8 + cards.join('');
+    $('pl-scale').textContent = `Ratings are ${botSite()} estimates, measured in test games.`;
     this.bar();
   },
   bar() {
     const b = this.cur(), isG = !b;
-    $('pl-bar').style.setProperty('--c1', isG ? GHOST_CARD.c1 : b.c1); $('pl-bar').style.setProperty('--c2', isG ? GHOST_CARD.c2 : b.c2);
+    $('pl-bar').style.setProperty('--c1', isG ? GHOST_CARD.c1 : b.boss ? '#d9b25e' : b.c1); $('pl-bar').style.setProperty('--c2', isG ? GHOST_CARD.c2 : b.c2);
     $('pl-tc').innerHTML = this.tcHtml();
-    $('pl-vs').innerHTML = isG ? 'vs The Ghost' : `vs ${esc(b.name)} <b>~${b.elo}</b>`;
+    $('pl-vs').innerHTML = isG ? 'vs The Ghost' : `vs ${esc(b.name)} <b>${botElo(b)}</b>`;
     $('pl-bot-opts').hidden = isG; $('pl-gh-opts').hidden = !isG;
     document.querySelectorAll('#pl-col button').forEach(x => x.classList.toggle('on', x.dataset.v === this.col));
   },
@@ -1409,9 +1452,10 @@ const gh = {
     $('gh-elo').oninput = e => { $('gh-elo-val').textContent = e.target.value; };
     pl.init();
   },
-  start() {
+  async start() {
     const bot = pl.cur();
     if (!st.engI) { pl.showGame(true); this.fb('bad', 'The chess engine is still starting or cannot run on this device. Try again in a moment.'); return; }
+    if (bot && bot.ai.kind !== 'sf' && !mai.failed && !(await this.prepMaia(bot))) return;
     const mode = bot ? (pl.col === 'r' ? (Math.random() < .5 ? 'w' : 'b') : pl.col) : $('gh-mode').value;
     this.bot = bot; this.oppName = bot ? bot.name : 'The ghost';
     this.elo = bot ? bot.elo : +$('gh-elo').value; this.useClock = pl.base > 0; this.inc = pl.inc; this.src = null; this.plies = 0; this.undos = 0; this.offset = 0; this.gtok++;
@@ -1433,7 +1477,7 @@ const gh = {
     pl.showGame(true);
     this.chess = new Chess(fen); this.on = true; this.thinking = false; this.fens = [fen]; this.mvs = [];
     $('gh-resign').disabled = false; $('gh-start').hidden = true; $('gh-undo').hidden = !!bot;
-    $('gh-top-name').textContent = bot ? `${bot.name} (~${bot.elo})` : `Ghost (about ${this.elo})`; $('gh-bot-name').textContent = st.p ? st.p.name : 'You';
+    $('gh-top-name').textContent = bot ? `${bot.name} (${botElo(bot)})` : `Ghost (about ${this.elo})`; $('gh-bot-name').textContent = st.p ? st.p.name : 'You';
     $('gh-title').innerHTML = bot ? `<b>vs ${esc(bot.name)}</b><span>${tcLabel(pl.tc)} · you play ${this.me === 'w' ? 'White' : 'Black'} · no takebacks</span>` : `<b>vs The Ghost</b><span>About ${this.elo} · ${tcLabel(pl.tc)} · ${this.src ? 'from one of your blunders' : 'you play ' + (this.me === 'w' ? 'White' : 'Black')} · takebacks allowed</span>`;
     this.fb('', this.src ? `You played <strong>${esc(this.src.san)}</strong> here and it went wrong. Play it out better.` : 'Good luck.');
     this.recordText();
@@ -1441,6 +1485,28 @@ const gh = {
     clearInterval(this.timer); this.timer = setInterval(() => this.tickClock(), 100);
     this.sync();
     if (this.chess.turn() !== this.me) this.ghostMove();
+  },
+  // The human-style bots need Maia-3. The first time, download it with a progress bar; after that it is instant.
+  async prepMaia(bot) {
+    this.stop(); pl.showGame(true); $('gh-start').hidden = true;
+    const tok = ++this.gtok, first = !devGet('maia-ok', 0);
+    $('gh-title').innerHTML = `<b>vs ${esc(bot.name)}</b><span>Getting ready…</span>`;
+    $('gh-top-name').textContent = `${bot.name} (${botElo(bot)})`; $('gh-bot-name').textContent = st.p ? st.p.name : 'You';
+    const mb = x => (x / 1048576).toFixed(0);
+    mai.onProgress = (a, t) => {
+      if (tok !== this.gtok) return;
+      $('gh-title').innerHTML = `<b>vs ${esc(bot.name)}</b><span>Downloading the human-style bots: ${mb(a)} of ${mb(t)} MB</span><div class="mload"><i style="width:${(100 * a / t).toFixed(1)}%"></i></div>`;
+      this.fb('', 'This happens once. After that every bot starts instantly, even offline.');
+    };
+    this.fb('', first ? 'Getting the human-style bots ready…' : `Getting ${esc(bot.name)} ready…`);
+    try { await mai.start(); }
+    catch (e) {
+      if (tok !== this.gtok) return false;
+      this.fb('warn', `The human-style bots could not load on this device (${esc(e.message || 'unknown error')}), so ${esc(bot.name)} will use the older engine style for now.`);
+      await new Promise(r => setTimeout(r, 1800));
+    }
+    mai.onProgress = null;
+    return tok === this.gtok && !this.on && pl.cur() === bot;
   },
   fb(cls, html) { const el = $('gh-fb'); el.className = 'fb ' + cls; el.innerHTML = html; },
   live(color) { if (!this.on || !this.useClock || this.chess.turn() !== color) return this.clk[color]; return this.clk[color] - (performance.now() - this.turnStart) / 1000; },
@@ -1522,6 +1588,7 @@ const gh = {
       const think = legal.length === 1 ? 0 : Math.max(150, Math.min(recap.length ? 400 : 1500, want * .8));
       const slip = this.elo < 1320 ? (1320 - this.elo) / 1320 * 0.45 : 0;
       if (legal.length === 1) uci = legal[0].from + legal[0].to + (legal[0].promotion || '');
+      else if (this.bot) uci = await this.botMove(fen, think);
       else if (Math.random() < slip) { const x = legal[Math.floor(Math.random() * legal.length)]; uci = x.from + x.to + (x.promotion || ''); }
       else { const r = await st.engI.play(fen, this.elo, think); uci = r.best; }
     }
@@ -1533,6 +1600,19 @@ const gh = {
     this.thinking = false;
     if (this.commit(mv)) return;
     this.playPremove();
+  },
+  // A named bot's move. Maia-3 for the human-style ones (with a Stockfish blunder check for the top two),
+  // full Stockfish for the boss. If Maia-3 could not load, fall back to the old strength-limited Stockfish.
+  async botMove(fen, think) {
+    const ai = this.bot.ai;
+    if (ai.kind === 'sf') return (await st.engI.nodes(fen, ai.nodes)).best;
+    if (mai.failed || !mai.ready) { const r = await st.engI.play(fen, this.bot.elo, think); return r.best; }
+    const prior = this.mvs.map(m => m.uci);
+    let uci;
+    try { uci = await mai.move(fen, this.fens[0], prior, ai.elo, ai.kind === 'maia' ? ai.temp : 0); }
+    catch (e) { const r = await st.engI.play(fen, this.bot.elo, think); return r.best; }
+    if (ai.kind === 'guard') { const c = await st.engI.check(fen, ai.depth, uci); if (c.best && c.loss > ai.cp) uci = c.best; }
+    return uci;
   },
   // Play your first queued premove straight away if it is legal now; otherwise drop the whole queue.
   playPremove() {
@@ -1560,7 +1640,7 @@ const gh = {
   end(result, msg) {
     if (!this.on) return;
     this.on = false; clearInterval(this.timer); this.gtok++;
-    if (this.bot) { const all = botRecs(), r = all[this.bot.id] || { win: 0, draw: 0, loss: 0 }; r[result]++; all[this.bot.id] = r; pls.set('bots', all); }
+    if (this.bot) { const all = botRecs(), r = all[this.bot.id] || { win: 0, draw: 0, loss: 0 }; r[result]++; all[this.bot.id] = r; pls.set('bots10', all); }
     else { const rec = pls.get('ghost', { win: 0, draw: 0, loss: 0, assisted: 0 }); rec[result]++; if (this.undos) rec.assisted = (rec.assisted || 0) + 1; pls.set('ghost', rec); }
     $('gh-resign').disabled = true; $('gh-undo').disabled = true; $('gh-start').hidden = false; pl.leaveArmed = false; $('gh-back').textContent = '‹ Opponents'; pl.render();
     let extra = '';
@@ -2744,7 +2824,7 @@ async function migrate() {
 
 /* ---------- boot ---------- */
 async function boot() {
-  window.kish = { st, ds, pz, dr, fol };   // handle for the browser console and tests
+  window.kish = { st, ds, pz, dr, fol, gh, mai };   // handle for the browser console and tests
   initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); initStats(); initImprove(); initSettings(); su.init();
   await idb.open();
   await migrate();

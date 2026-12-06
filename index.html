@@ -263,7 +263,15 @@ dl.info .hide { color: var(--dim); font-weight: 700; font-style: italic; }
 .ghelo b { color: var(--ink); min-width: 36px; font-variant-numeric: tabular-nums; }
 .ghelo input { width: 140px; }
 .ghclk { font-size: 14px; font-weight: 800; color: var(--dim); display: flex; gap: 6px; align-items: center; }
+@media (min-width: 1101px) { .bots { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 1100px) and (min-width: 761px) { .bots { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.bc.boss .lvl { color: #d9b25e; }
+.bc.boss .ban .pc2 { filter: sepia(1) saturate(1.9) hue-rotate(-16deg) brightness(.9) contrast(1.02) drop-shadow(0 6px 10px rgba(0,0,0,.5)); }
+.bc.boss.on::after { border-color: #d9b25e; }
+.bc.boss .elo { background: #d9b25e; color: #262522; }
+.bc.boss .nm small { color: #d9b25e; }
+.mload { margin-top: 8px; height: 6px; border-radius: 99px; background: var(--raise); overflow: hidden; }
+.mload i { display: block; height: 100%; background: var(--good); width: 0; transition: width .2s; }
 @media (max-width: 760px) {
   .bots { grid-template-columns: 1fr; gap: 10px; }
   .bc { flex-direction: row; border-radius: 14px; }
@@ -778,7 +786,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
   <section class="view" id="view-play">
     <div id="pl-pick">
       <h1 style="margin-bottom:4px">Play</h1>
-      <p class="dim" style="margin-bottom:16px">Pick an opponent. Each master is stronger than the last.</p>
+      <p class="dim" style="margin-bottom:16px">Pick an opponent. They play like real people at their level, mistakes and all. <span id="pl-scale"></span></p>
       <div class="bots" id="pl-bots"></div>
       <div class="plbar" id="pl-bar">
         <span class="vs" id="pl-vs"></span>
@@ -973,7 +981,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
     </div>
   </section>
 
-  <footer>Engine: Stockfish 19 (GPL v3) running in your browser. Rules: chess.js. Pieces: Maestro by sadsnake1 (CC BY-NC-SA 4.0), Merida by Armando Hernandez Marroquin (GPLv2+), Classic by Cburnett (CC BY-SA 3.0); kings changed for Kish. Opening names: Lichess chess-openings (CC0). Games come from the public Lichess and Chess.com APIs. Mistake labels and accuracy are estimates from a fast engine pass.</footer>
+  <footer>Engine: Stockfish 19 (GPL v3) running in your browser. Rules: chess.js. Pieces: Maestro by sadsnake1 (CC BY-NC-SA 4.0), Merida by Armando Hernandez Marroquin (GPLv2+), Classic by Cburnett (CC BY-SA 3.0); kings changed for Kish. Opening names: Lichess chess-openings (CC0). Human-style bots: Maia-3 by the CSSLab, University of Toronto, run with maia3-js (MIT) and ONNX Runtime (MIT). Games come from the public Lichess and Chess.com APIs. Mistake labels and accuracy are estimates from a fast engine pass.</footer>
 </div>
 <script type="module" src="./app.js"></script>
 </body>

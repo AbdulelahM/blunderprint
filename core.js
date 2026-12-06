@@ -196,6 +196,20 @@ export class Engine {
   stop() { if (this.cur) this.send('stop'); }
   // Strength-limited move choice for the ghost.
   play(fen, elo, movetime = 250) { return this._job(() => { this._strength(elo); return this._go(fen, 'go movetime ' + movetime); }); }
+  // Full-strength move from a fixed amount of search (the boss bot).
+  nodes(fen, n) { return this._job(() => { this._strength(null); return this._go(fen, 'go nodes ' + n); }); }
+  // Safety check for the top bots: how many centipawns does `uci` give away against the best move
+  // at this depth? Returns { best, loss } (loss 0 when `uci` is the best move).
+  check(fen, depth, uci) {
+    return this._job(async () => {
+      this._strength(null);
+      const sc = e => e.mate != null ? (e.mate > 0 ? 10000 - e.mate : -10000 - e.mate) : (e.cp || 0);
+      const top = await this._go(fen, 'go depth ' + depth);
+      if (!top.best || top.best === uci) return { best: top.best, loss: 0 };
+      const mine = await this._go(fen, `go depth ${depth} searchmoves ${uci}`);
+      return { best: top.best, loss: sc(top) - sc(mine) };
+    });
+  }
 }
 
 /* ---------- Evaluation helpers ---------- */

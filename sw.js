@@ -1,6 +1,6 @@
 // Kish service worker: keeps the app's files on the device so it opens offline.
 // VERSION changes on every build, which is how a new version gets noticed.
-const VERSION = '8d3cb7c16287';
+const VERSION = 'ba67e8c6cb75';
 const CACHE = 'bp-' + VERSION;
 const FONT_CACHE = 'bp-fonts';
 // The human-style bots (Maia-3, ~27 MB) live in their own cache so app updates don't download them again.
@@ -10,6 +10,8 @@ const CORE = [
   './', './index.html', './app.js', './core.js', './sync.js', './chess.js', './pieces.js', './recog.js', './recog-templates.js', './openings.js',
   './fonts/nunito-latin.woff2', './fonts/nunito-latin-ext.woff2',
   './stockfish-19-lite-single.js', './stockfish-19-lite-single.wasm',
+  './sounds/move.mp3', './sounds/move-opp.mp3', './sounds/capture.mp3', './sounds/castle.mp3', './sounds/check.mp3', './sounds/promote.mp3',
+  './sounds/premove.mp3', './sounds/illegal.mp3', './sounds/start.mp3', './sounds/end.mp3', './sounds/lowtime.mp3',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
 ];
 const LAZY = ['./stockfish-19-asm.js'];   // slow fallback engine: cached the first time it is used

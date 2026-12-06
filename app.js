@@ -10,6 +10,44 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
 const mmss = s => { s = Math.max(0, s); const m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ':' + String(r).padStart(2, '0'); };
 const clockText = s => s < 20 ? mmss(s) + '.' + Math.floor((Math.max(0, s) % 1) * 10) : mmss(s);
+// Per-device settings (not per profile): board look, sound, panel states.
+const devGet = (k, d) => { try { const v = localStorage.getItem('kish:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
+const devSet = (k, v) => { try { localStorage.setItem('kish:' + k, JSON.stringify(v)); } catch (e) {} };
+
+/* ---------- sound ---------- */
+// Kish's own move sounds (tools/sounds/make_sounds.py), played through Web Audio so they start instantly.
+const SOUNDS = ['move', 'move-opp', 'capture', 'castle', 'check', 'promote', 'premove', 'illegal', 'start', 'end', 'lowtime'];
+const snd = {
+  ctx: null, gain: null, bufs: {},
+  get on() { return devGet('snd-on', true); },
+  get vol() { return devGet('snd-vol', 0.7); },
+  init() {
+    if (this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    try { this.ctx = new AC(); } catch (e) { return; }
+    this.gain = this.ctx.createGain(); this.gain.gain.value = this.vol; this.gain.connect(this.ctx.destination);
+    for (const n of SOUNDS) fetch('./sounds/' + n + '.mp3').then(r => r.arrayBuffer()).then(x => this.ctx.decodeAudioData(x)).then(bf => { this.bufs[n] = bf; }).catch(() => {});
+  },
+  play(n) {
+    if (!this.on) return;
+    this.init(); if (!this.ctx) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    const bf = this.bufs[n]; if (!bf) return;
+    const s = this.ctx.createBufferSource(); s.buffer = bf; s.connect(this.gain); s.start();
+  },
+  setOn(v) { devSet('snd-on', !!v); if (v) this.init(); },
+  setVol(v) { devSet('snd-vol', v); if (this.gain) this.gain.gain.value = v; },
+};
+// Browsers only allow sound after a tap, so get the audio ready on the first one.
+addEventListener('pointerdown', () => { if (snd.on) { snd.init(); if (snd.ctx && snd.ctx.state === 'suspended') snd.ctx.resume().catch(() => {}); } }, { passive: true });
+// The sound for a move, from chess.js's move object.
+function moveSound(m, mine) {
+  if (/[+#]/.test(m.san)) return 'check';
+  if (m.promotion) return 'promote';
+  if (m.flags.includes('k') || m.flags.includes('q')) return 'castle';
+  if (m.captured) return 'capture';
+  return mine ? 'move' : 'move-opp';
+}
 const MINUS = '−';
 
 /* ---------- look: piece set and board colours (kept for the whole device, not per profile) ---------- */
@@ -126,16 +164,23 @@ class Board {
     root.addEventListener('pointerdown', e => this.down(e));
     root.addEventListener('pointermove', e => this.move(e));
     root.addEventListener('pointerup', e => this.up(e));
-    root.addEventListener('pointercancel', () => { this.drag = null; this.rdrag = null; this.render(); });
+    root.addEventListener('pointercancel', () => { this.endDrag(); this.drag = null; this.rdrag = null; this.render(); });
     this.render();
   }
   set(fen, o = {}) {
+    const prev = this.chess, prevFen = this.fen, prevOrient = this.orient;
     this.chess = new Chess(fen);
     if (o.orient) this.orient = o.orient;
     this.movable = o.movable ?? false;
     if (fen !== this.fen) this.clearMarks();
     this.fen = fen;
-    this.last = o.last ?? null; this.arrow = o.arrow ?? null; this.badge = o.badge ?? null; this.sel = null; this.targets = new Map(); this.drag = null; this.promo = null;
+    // Was this exactly one move on from what we showed? Then slide that piece and play its sound.
+    let mv = null;
+    if (prevFen && fen !== prevFen && o.last && prevOrient === this.orient) {
+      const want = fen.split(' ')[0];
+      try { for (const m of prev.moves({ square: o.last[0], verbose: true })) if (m.to === o.last[1]) { prev.move(m); const ok = prev.fen().split(' ')[0] === want; prev.undo(); if (ok) { mv = m; break; } } } catch (e) { mv = null; }
+    }
+    this.last = o.last ?? null; this.arrow = o.arrow ?? null; this.badge = o.badge ?? null; this.promo = null;
     // Premoves: while the other side is thinking you can queue moves for this colour.
     this.premove = o.premove || false; this.premoves = o.premoves || [];
     this.vmap = null;
@@ -153,12 +198,46 @@ class Board {
       }
     }
     this.root.classList.toggle('off', !!o.dim);
+    // Keep what you were holding: a selected piece or one you're dragging stays picked up while the other side moves.
+    const keep = sq => sq && this.canPick(sq);
+    const held = this.drag ? this.drag.from : this.sel;
+    if (keep(held)) this.select(held); else { this.select(null); if (this.drag) this.endDrag(); this.drag = null; }
     this.render();
+    if (mv) {
+      const dropped = this.dropped === mv.to; this.dropped = null;
+      if (!dropped) this.slide(mv.from, mv.to);
+      if (mv.flags.includes('k') || mv.flags.includes('q')) { const r = mv.to[1], k = mv.flags.includes('k'); this.slide((k ? 'h' : 'a') + r, (k ? 'f' : 'd') + r); }
+      if (o.sound !== false) snd.play(moveSound(mv, mv.color === this.orient));
+    }
   }
+  // Slide the piece now standing on `to` in from `from` (0.15 s, like Lichess).
+  slide(from, to) {
+    const el = this.sqEls && this.sqEls.get(to), pc = el && el.querySelector('.pc'); if (!pc || pc.classList.contains('drag')) return;
+    const [x1, y1] = this.xy(from), [x2, y2] = this.xy(to);
+    pc.classList.remove('anim'); pc.style.transform = `translate(${(x1 - x2) * 100}%, ${(y1 - y2) * 100}%)`;
+    pc.getBoundingClientRect();   // apply the start position before animating
+    pc.classList.add('anim'); pc.style.transform = '';
+    clearTimeout(pc._t); pc._t = setTimeout(() => pc.classList.remove('anim'), 200);
+  }
+  endDrag() { const d = this.drag; if (d && d.pc) { d.pc.classList.remove('drag'); d.pc.style.transform = ''; } }
   sqAt(r, f) { return this.orient === 'w' ? FILES[f] + (8 - r) : FILES[7 - f] + (r + 1); }
   xy(sq) { const f = FILES.indexOf(sq[0]), r = +sq[1]; return this.orient === 'w' ? [f + .5, 8 - r + .5] : [7 - f + .5, r - 1 + .5]; }
   pieceAt(sq) { return this.vmap ? this.vmap.get(sq) || null : this.chess.get(sq); }
+  // The 64 squares are built once per orientation; later renders only change the squares that differ,
+  // so pieces stay put (and can slide) instead of the whole board being rebuilt on every move.
+  build() {
+    this.root.innerHTML = ''; this.sqEls = new Map();
+    for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+      const sq = this.sqAt(r, f), el = document.createElement('div');
+      el.dataset.sq = sq;
+      el.innerHTML = (f === 0 ? `<span class="co r">${sq[1]}</span>` : '') + (r === 7 ? `<span class="co f">${sq[0]}</span>` : '');
+      el._p = ''; this.sqEls.set(sq, el); this.root.appendChild(el);
+    }
+    this.ov = document.createElement('div'); this.ov.className = 'bov'; this.root.appendChild(this.ov); this.ovHtml = '';
+    this.builtFor = this.orient;
+  }
   render() {
+    if (this.builtFor !== this.orient) this.build();
     const c = this.chess; let html = '';
     const preSq = new Set(this.premoves.flatMap(m => [m.from, m.to]));
     let kingSq = null;
@@ -173,9 +252,13 @@ class Board {
       if (kingSq === sq) cls += ' chk';
       if (this.marks.squares.has(sq)) cls += ' mk';
       if (preSq.has(sq)) cls += ' pre';
-      html += `<div class="${cls}" data-sq="${sq}">` +
-        (f === 0 ? `<span class="co r">${sq[1]}</span>` : '') + (r === 7 ? `<span class="co f">${sq[0]}</span>` : '') +
-        (p ? `<svg class="pc" viewBox="0 0 40 40"><use href="#${p.color}${p.type}"/></svg>` : '') + '</div>';
+      const el = this.sqEls.get(sq), key = p ? p.color + p.type : '';
+      if (el.className !== cls) el.className = cls;
+      if (el._p !== key) {
+        const old = el.querySelector('.pc'); if (old) old.remove();
+        if (key) el.insertAdjacentHTML('beforeend', `<svg class="pc" viewBox="0 0 40 40"><use href="#${key}"/></svg>`);
+        el._p = key;
+      }
     }
     if (this.badge) {   // move label on the square the piece landed on, top-right corner
       const [x, y] = this.xy(this.badge.sq);
@@ -203,7 +286,7 @@ class Board {
       html += `<div class="promo" style="left:${col * 12.5}%;top:${down ? 0 : 50}%">` + (down ? ['q', 'n', 'r', 'b'] : ['b', 'r', 'n', 'q'])
         .map(t => `<button type="button" data-promo="${t}" aria-label="Promote to ${({ q: 'queen', n: 'knight', r: 'rook', b: 'bishop' })[t]}"><svg viewBox="0 0 40 40"><use href="#${this.promo.color}${t}"/></svg></button>`).join('') + '</div>';
     }
-    this.root.innerHTML = html;
+    if (html !== this.ovHtml) { this.ov.innerHTML = html; this.ovHtml = html; }
   }
   clearMarks() { if (this.marks) { this.marks.arrows.clear(); this.marks.squares.clear(); } this.rdrag = null; }
   sqFromEvent(e) {
@@ -223,6 +306,7 @@ class Board {
     return this.movable && p && p.color === this.chess.turn() && (this.movable === true || this.movable === p.color);
   }
   down(e) {
+    this.dropped = null;
     if (this.promo) {
       e.preventDefault();
       const b = e.target.closest('[data-promo]'), pr = this.promo; this.promo = null;
@@ -264,13 +348,13 @@ class Board {
       return this.render();
     }
     const d = this.drag; if (!d) return;
-    this.drag = null;
+    this.endDrag(); this.drag = null;
     if (!d.moved) return;
     const rect = this.root.getBoundingClientRect();
     const f = Math.floor((e.clientX - rect.left) / (rect.width / 8)), r = Math.floor((e.clientY - rect.top) / (rect.height / 8));
     if (f >= 0 && f < 8 && r >= 0 && r < 8) {
       const sq = this.sqAt(r, f);
-      if (this.targets.has(sq)) return this.attempt(d.from, sq);
+      if (this.targets.has(sq)) { this.dropped = sq; return this.attempt(d.from, sq); }
     }
     this.render();
   }
@@ -1444,7 +1528,7 @@ const gh = {
   },
   init() {
     this.stage = new Stage($('gh-stage'), { onLiveMove: m => this.userMove(m), resetLabel: 'Back to the end' });
-    this.stage.board.onPremove = m => { if (this.on && this.chess.turn() !== this.me) { this.pre.push(m); this.sync(); } };
+    this.stage.board.onPremove = m => { if (this.on && this.chess.turn() !== this.me) { this.pre.push(m); snd.play('premove'); this.sync(); } };
     this.stage.board.onPremoveCancel = () => { this.pre = []; this.sync(); };
     $('gh-start').onclick = () => this.start();
     $('gh-resign').onclick = () => this.end('loss', 'You resigned.');
@@ -1481,7 +1565,7 @@ const gh = {
     $('gh-title').innerHTML = bot ? `<b>vs ${esc(bot.name)}</b><span>${tcLabel(pl.tc)} · you play ${this.me === 'w' ? 'White' : 'Black'} · no takebacks</span>` : `<b>vs The Ghost</b><span>About ${this.elo} · ${tcLabel(pl.tc)} · ${this.src ? 'from one of your blunders' : 'you play ' + (this.me === 'w' ? 'White' : 'Black')} · takebacks allowed</span>`;
     this.fb('', this.src ? `You played <strong>${esc(this.src.san)}</strong> here and it went wrong. Play it out better.` : 'Good luck.');
     this.recordText();
-    this.turnStart = performance.now();
+    this.turnStart = performance.now(); this.lowPlayed = false; snd.play('start');
     clearInterval(this.timer); this.timer = setInterval(() => this.tickClock(), 100);
     this.sync();
     if (this.chess.turn() !== this.me) this.ghostMove();
@@ -1518,6 +1602,10 @@ const gh = {
       el.textContent = this.useClock ? clockText(v) : '–';
       el.classList.toggle('on', this.on && this.chess.turn() === col); el.classList.toggle('low', this.useClock && v < 20);
     }
+    // Each premove costs 0.1 s (the Chess.com rule): warn when the queued ones need more time than you have.
+    const mine = this.live(this.me);
+    $('gh-bot-clk').classList.toggle('pmshort', this.on && this.useClock && this.pre.length > 0 && this.pre.length * 0.1 >= mine);
+    if (this.on && this.useClock && !this.lowPlayed && mine < 10 && pl.base >= 60) { this.lowPlayed = true; snd.play('lowtime'); }
     if (this.on && this.useClock) {
       const t = this.chess.turn();
       if (this.live(t) <= 0) this.end(t === this.me ? 'loss' : 'win', t === this.me ? 'You ran out of time.' : `${this.oppName} ran out of time.`);
@@ -1551,7 +1639,7 @@ const gh = {
   },
   userMove(m) {
     if (!this.on || this.chess.turn() !== this.me) return this.stage.board.render();
-    let mv; try { mv = this.chess.move(m); } catch (e) { return this.stage.board.render(); }
+    let mv; try { mv = this.chess.move(m); } catch (e) { snd.play('illegal'); return this.stage.board.render(); }
     if (!this.commit(mv)) this.ghostMove();
   },
   takeback() {
@@ -1639,7 +1727,7 @@ const gh = {
   },
   end(result, msg) {
     if (!this.on) return;
-    this.on = false; clearInterval(this.timer); this.gtok++;
+    this.on = false; clearInterval(this.timer); this.gtok++; snd.play('end');
     if (this.bot) { const all = botRecs(), r = all[this.bot.id] || { win: 0, draw: 0, loss: 0 }; r[result]++; all[this.bot.id] = r; pls.set('bots10', all); }
     else { const rec = pls.get('ghost', { win: 0, draw: 0, loss: 0, assisted: 0 }); rec[result]++; if (this.undos) rec.assisted = (rec.assisted || 0) + 1; pls.set('ghost', rec); }
     $('gh-resign').disabled = true; $('gh-undo').disabled = true; $('gh-start').hidden = false; pl.leaveArmed = false; $('gh-back').textContent = '‹ Opponents'; pl.render();
@@ -1823,8 +1911,6 @@ const hv = {
 /* ---------- Analyse: free board, engine lines, saved boards ---------- */
 const posKey = fen => fen.split(' ').slice(0, 4).join(' ');
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-const devGet = (k, d) => { try { const v = localStorage.getItem('kish:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
-const devSet = (k, v) => { try { localStorage.setItem('kish:' + k, JSON.stringify(v)); } catch (e) {} };
 
 const an = {
   board: null, start: START_FEN, moves: [], idx: 0, orient: 'w', tok: 0, lines: [], depth: 0, raf: 0, starting: null,
@@ -2746,6 +2832,13 @@ function renderLook() {
   lookBoard.set('r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R2QKB1R w KQ - 0 9', { orient: 'w' });
 }
 function initSettings() {
+  // Sound: on/off, volume, and a test button that plays a move and a capture.
+  const sr = $('s-snd'), sv = $('s-vol'), paint = () => { sr.checked = snd.on; sv.value = Math.round(snd.vol * 100); sv.disabled = !snd.on; sv.closest('.sndrow').classList.toggle('off', !snd.on); };
+  sr.onchange = () => { snd.setOn(sr.checked); paint(); if (sr.checked) snd.play('move'); };
+  sv.oninput = () => snd.setVol(+sv.value / 100);
+  sv.onchange = () => snd.play('move');
+  $('s-sndtest').onclick = () => { snd.play('move'); setTimeout(() => snd.play('capture'), 350); setTimeout(() => snd.play('check'), 700); };
+  paint();
   $('look-pieces').onclick = e => { const b = e.target.closest('[data-pieces]'); if (b) { look.set({ pieces: b.dataset.pieces }); renderLook(); } };
   $('look-board').onclick = e => { const b = e.target.closest('[data-board]'); if (b) { look.set({ board: b.dataset.board }); renderLook(); } };
   renderLook();
@@ -2824,7 +2917,7 @@ async function migrate() {
 
 /* ---------- boot ---------- */
 async function boot() {
-  window.kish = { st, ds, pz, dr, fol, gh, mai };   // handle for the browser console and tests
+  window.kish = { st, ds, pz, dr, fol, gh, mai, snd };   // handle for the browser console and tests
   initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); initStats(); initImprove(); initSettings(); su.init();
   await idb.open();
   await migrate();

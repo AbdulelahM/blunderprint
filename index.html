@@ -179,6 +179,14 @@ input[type=file] { font-size: 14px; color: var(--dim); }
 .sq.l .co { color: var(--sq-dark); } .sq.d .co { color: var(--sq-light); }
 .pc { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
 .pc.drag { z-index: 5; }
+.pc.anim { transition: transform .15s ease-out; z-index: 3; }
+.bov { display: contents; }
+.sndrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.sndrow .sndlab { font-weight: 800; color: var(--dim); font-size: 14px; }
+.sndrow input[type=range] { flex: 1; min-width: 120px; max-width: 220px; accent-color: var(--line); }
+.sndrow.off .sndlab, .sndrow.off input[type=range] { opacity: .4; }
+.clk.pmshort { box-shadow: 0 0 0 3px #f2a33a; animation: pmpulse .8s ease-in-out infinite alternate; }
+@keyframes pmpulse { from { box-shadow: 0 0 0 2px rgba(242,163,58,.5); } to { box-shadow: 0 0 0 4px #f2a33a; } }
 .board svg.arrow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
 .board.off { opacity: .5; }
 .stage-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 6px; }
@@ -953,6 +961,13 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
         <div class="psg" id="look-pieces"></div>
         <h2 style="margin:6px 0 0">Board colours</h2>
         <div class="sw" id="look-board"></div>
+        <h2 style="margin:6px 0 0">Sound</h2>
+        <div class="sndrow">
+          <label class="tog" title="Move sounds on or off"><input type="checkbox" id="s-snd"><span></span></label>
+          <label for="s-vol" class="sndlab">Volume</label>
+          <input type="range" id="s-vol" min="0" max="100" step="5" aria-label="Sound volume">
+          <button class="btn quiet" id="s-sndtest" type="button">Test</button>
+        </div>
         <p class="note" style="margin:0">Applies to every board, on this device.</p>
       </div>
       <div class="lookprev"><div id="look-preview"></div></div>

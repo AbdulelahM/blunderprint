@@ -2719,6 +2719,57 @@ function initImprove() {
 }
 
 
+/* ---------- What's new: a pop-up after an update, listing what changed with links to each ---------- */
+// Newest release first. Add a release here when pushing changes people will notice; `id` must be new each time.
+// go: where "Show me" takes you (a tab, optionally a element to scroll to).
+const NEWS = [
+  { id: '2026-12-06', date: '6 December', items: [
+    { ic: 'bot', t: 'Bots that play like people', d: 'Every bot now plays like a real player at its level, mistakes and all. New lineup from 700 up to a 2700 boss, with ratings measured in test games.', go: ['play'] },
+    { ic: 'slide', t: 'Smoother games', d: 'Pieces slide into place, and a piece in your hand stays there when the bot moves.', go: ['play'] },
+    { ic: 'sound', t: 'Move sounds', d: 'Moves, captures, checks, castling and more. Turn them off or change the volume in Settings.', go: ['settings', 's-snd'] },
+    { ic: 'clock', t: 'Premove warning', d: 'Each premove costs 0.1 s, as on Chess.com. Your clock now pulses orange when your queued premoves need more time than you have.', go: ['play'] },
+  ] },
+];
+const NEWS_IC = {
+  bot: '<path d="M12 3v3M7 9h10a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3z"/><circle cx="9.5" cy="14" r="1.2" fill="currentColor"/><circle cx="14.5" cy="14" r="1.2" fill="currentColor"/>',
+  slide: '<path d="M4 12h12M12 7l5 5-5 5"/><path d="M4 7v10" opacity=".5"/>',
+  sound: '<path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>',
+  clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 3h6"/>',
+};
+const news = {
+  // Releases you haven't seen. A brand-new user has nothing to catch up on, so they start "seen".
+  unseen() {
+    const seen = devGet('news-seen', null);
+    if (seen == null) { if (!st.profiles.length) { devSet('news-seen', NEWS[0].id); return []; } return NEWS.slice(0, 1); }
+    const i = NEWS.findIndex(r => r.id === seen);
+    return i < 0 ? NEWS.slice(0, 1) : NEWS.slice(0, i);
+  },
+  open(rel) {
+    if (!rel || !rel.length) return;
+    const items = rel.flatMap(r => r.items), date = rel[0].date;
+    const el = $('news');
+    el.innerHTML = `<div class="nw-card" role="dialog" aria-modal="true" aria-labelledby="nw-h">
+      <div class="nw-top"><span class="nw-tag">New in Kish</span><span class="nw-date">${esc(date)}</span></div>
+      <h2 id="nw-h">What's new</h2>
+      <div class="nw-list">${items.map((x, i) => `<div class="nw-it"><span class="nw-ic nw-${x.ic}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${NEWS_IC[x.ic] || ''}</svg></span>
+        <div><b>${esc(x.t)}</b><p>${esc(x.d)}</p>${x.go ? `<button type="button" class="nw-go" data-i="${i}">Show me ›</button>` : ''}</div></div>`).join('')}</div>
+      <button type="button" class="btn primary big nw-ok" id="nw-ok">Got it</button></div>`;
+    el.hidden = false; document.body.classList.add('nw-open');
+    const close = () => { el.hidden = true; el.innerHTML = ''; document.body.classList.remove('nw-open'); devSet('news-seen', NEWS[0].id); };
+    el.onclick = e => {
+      if (e.target === el || e.target.closest('#nw-ok')) return close();
+      const b = e.target.closest('.nw-go'); if (!b) return;
+      const [tab, target] = items[+b.dataset.i].go; close();
+      location.hash = '#' + tab;
+      if (target) setTimeout(() => { const t = $(target); if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); const c = t.closest('.sndrow, .card'); if (c) { c.classList.add('nw-flash'); setTimeout(() => c.classList.remove('nw-flash'), 1600); } } }, 250);
+    };
+    const onKey = e => { if (e.key === 'Escape') { removeEventListener('keydown', onKey); if (!el.hidden) close(); } }; addEventListener('keydown', onKey);
+  },
+  // On launch: show what's new once, but never in the middle of a game.
+  check() { if (!gh.on) this.open(this.unseen()); },
+  init() { $('s-news').onclick = () => this.open(NEWS.slice(0, 1)); },
+};
+
 /* ---------- setup (add a profile) ---------- */
 const su = {
   plat: 'lichess', busy: false,
@@ -2917,8 +2968,8 @@ async function migrate() {
 
 /* ---------- boot ---------- */
 async function boot() {
-  window.kish = { st, ds, pz, dr, fol, gh, mai, snd };   // handle for the browser console and tests
-  initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); initStats(); initImprove(); initSettings(); su.init();
+  window.kish = { st, ds, pz, dr, fol, gh, mai, snd, news };   // handle for the browser console and tests
+  initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); initStats(); initImprove(); initSettings(); su.init(); news.init();
   await idb.open();
   await migrate();
   st.profiles = ls.get('profiles', []);
@@ -2927,6 +2978,7 @@ async function boot() {
     await loadProfile(st.profiles.some(p => p.id === active) ? active : st.profiles[0].id);
   } else { renderHeader(); refilter(); }
   showTab();
+  news.check();
   if (st.p) syncProfile().catch(() => {});
   // Let the first screen paint and settle before the engine (a large WebAssembly file) starts compiling.
   await new Promise(r => requestAnimationFrame(() => setTimeout(r, 700)));

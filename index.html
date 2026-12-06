@@ -162,7 +162,9 @@ input[type=file] { font-size: 14px; color: var(--dim); }
 .empty strong { color: var(--ink); display: block; font-size: 18px; margin-bottom: 4px; }
 
 /* board */
-.trainer { display: grid; grid-template-columns: minmax(0, 540px) minmax(270px, 1fr); gap: 22px; align-items: start; }
+.trainer { display: grid; grid-template-columns: minmax(0, var(--bw, 540px)) minmax(270px, 1fr); gap: 22px; align-items: start; }
+.trainer.stack { grid-template-columns: minmax(0, var(--bw, 540px)); justify-content: center; }
+.trainer.stack > .side { width: var(--bw, 540px); max-width: 100%; }
 .boardcol { min-width: 0; }
 .side { display: grid; gap: 12px; min-width: 0; align-content: start; }
 .board { display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1; width: 100%; position: relative; user-select: none; -webkit-user-select: none; touch-action: none; border-radius: 4px; overflow: hidden; }
@@ -181,6 +183,11 @@ input[type=file] { font-size: 14px; color: var(--dim); }
 .pc.drag { z-index: 5; }
 .pc.anim { transition: transform .15s ease-out; z-index: 3; }
 .bov { display: contents; }
+.credits { margin-top: 22px; color: var(--dim); font-size: 13px; font-weight: 700; }
+.credits summary { cursor: pointer; font-weight: 900; color: var(--dim); }
+.credits p { margin: 8px 0 0; line-height: 1.5; }
+.swb.swa i { display: grid; grid-template-columns: 1fr; place-items: center; background: var(--sq-light); }
+.swb.swa i svg { width: 30px; height: 30px; display: block; }
 .sethead { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
 .news { position: fixed; inset: 0; z-index: 100; background: rgba(12,11,10,.62); display: grid; place-items: center; padding: 20px; animation: nwfade .18s ease-out; }
 .news[hidden] { display: none; }
@@ -195,7 +202,7 @@ input[type=file] { font-size: 14px; color: var(--dim); }
 .nw-it { display: grid; grid-template-columns: 40px 1fr; gap: 12px; align-items: start; }
 .nw-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--raise); color: var(--ink); }
 .nw-ic svg { width: 22px; height: 22px; }
-.nw-bot { color: #8fc6e8; } .nw-slide { color: var(--good); } .nw-sound { color: #f2c46a; } .nw-clock { color: var(--mistake); }
+.nw-bot { color: #8fc6e8; } .nw-slide { color: var(--good); } .nw-sound { color: #f2c46a; } .nw-clock { color: var(--mistake); } .nw-arrow { color: #ffaa00; }
 .nw-it b { font-size: 16px; font-weight: 900; }
 .nw-it p { margin: 3px 0 0; color: var(--dim); font-size: 14px; font-weight: 700; line-height: 1.4; }
 .nw-go { border: 0; background: none; color: var(--good); font-weight: 900; font-size: 14px; padding: 6px 0 0; cursor: pointer; }
@@ -205,9 +212,15 @@ body.nw-open { overflow: hidden; }
 @keyframes nwflash { 0%, 40% { box-shadow: 0 0 0 3px var(--good); } 100% { box-shadow: 0 0 0 3px transparent; } }
 @media (max-width: 760px) { .news { place-items: end center; padding: 0; } .nw-card { border-radius: 20px 20px 0 0; width: 100%; max-height: 88dvh; padding-bottom: calc(18px + env(safe-area-inset-bottom)); animation: nwup .25s ease-out; } @keyframes nwup { from { transform: translateY(40px); opacity: 0; } } }
 .sndrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.sndrow .sndlab { font-weight: 800; color: var(--dim); font-size: 14px; }
-.sndrow input[type=range] { flex: 1; min-width: 120px; max-width: 220px; accent-color: var(--line); }
-.sndrow.off .sndlab, .sndrow.off input[type=range] { opacity: .4; }
+.sndctl { display: flex; align-items: center; gap: 6px; margin-left: auto; background: var(--raise); border-radius: 10px; padding: 4px 12px 4px 4px; height: 42px; box-sizing: border-box; }
+.sndctl .sndbtn { width: 34px; height: 34px; border: 0; border-radius: 8px; background: none; color: var(--ink); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.sndctl .sndbtn:hover { background: rgba(255,255,255,.06); }
+.sndctl .sndbtn svg { width: 22px; height: 22px; }
+.sndctl input[type=range] { width: 96px; accent-color: var(--line); margin: 0; }
+.sndctl.muted .sndbtn { color: var(--dim); }
+.sndctl.muted input[type=range] { opacity: .45; }
+.sndctl.wide { margin-left: 0; } .sndctl.wide input[type=range] { width: 200px; }
+@media (max-width: 760px) { .sndctl input[type=range] { width: 84px; } .sndctl.wide input[type=range] { width: 150px; } }
 .clk.pmshort { box-shadow: 0 0 0 3px #f2a33a; animation: pmpulse .8s ease-in-out infinite alternate; }
 @keyframes pmpulse { from { box-shadow: 0 0 0 2px rgba(242,163,58,.5); } to { box-shadow: 0 0 0 4px #f2a33a; } }
 .board svg.arrow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
@@ -853,6 +866,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
             <button class="btn quiet" id="gh-undo" type="button" disabled>Take back</button>
             <button class="btn quiet" id="gh-resign" type="button" disabled>Resign</button>
             <button class="btn primary" id="gh-start" type="button" hidden>Rematch</button>
+            <div class="sndctl" data-sndctl title="Sound"><button class="sndbtn" type="button"></button><input type="range" min="0" max="100" step="1" aria-label="Sound volume"></div>
           </div>
           <div class="fb" id="gh-fb"></div>
           <div class="movelist" id="gh-moves"></div>
@@ -985,11 +999,12 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
         <div class="psg" id="look-pieces"></div>
         <h2 style="margin:6px 0 0">Board colours</h2>
         <div class="sw" id="look-board"></div>
+        <h2 style="margin:6px 0 0">Arrows</h2>
+        <div class="sw" id="look-arrows"></div>
         <h2 style="margin:6px 0 0">Sound</h2>
         <div class="sndrow">
           <label class="tog" title="Move sounds on or off"><input type="checkbox" id="s-snd"><span></span></label>
-          <label for="s-vol" class="sndlab">Volume</label>
-          <input type="range" id="s-vol" min="0" max="100" step="5" aria-label="Sound volume">
+          <div class="sndctl wide" data-sndctl><button class="sndbtn" type="button"></button><input type="range" id="s-vol" min="0" max="100" step="1" aria-label="Sound volume"></div>
           <button class="btn quiet" id="s-sndtest" type="button">Test</button>
         </div>
         <p class="note" style="margin:0">Applies to every board, on this device.</p>
@@ -1018,9 +1033,9 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
         <p class="note" style="margin:0">Profiles, games and progress are saved in this browser only. Another phone or laptop keeps its own.</p>
       </div>
     </div>
+      <details class="credits"><summary>About &amp; credits</summary><p>Engine: Stockfish 19 (GPL v3) running in your browser. Rules: chess.js. Pieces: Maestro by sadsnake1 (CC BY-NC-SA 4.0), Merida by Armando Hernandez Marroquin (GPLv2+), Classic by Cburnett (CC BY-SA 3.0); kings changed for Kish. Opening names: Lichess chess-openings (CC0). Human-style bots: Maia-3 by the CSSLab, University of Toronto, run with maia3-js (MIT) and ONNX Runtime (MIT). Games come from the public Lichess and Chess.com APIs. Mistake labels and accuracy are estimates from a fast engine pass.</p></details>
   </section>
 
-  <footer>Engine: Stockfish 19 (GPL v3) running in your browser. Rules: chess.js. Pieces: Maestro by sadsnake1 (CC BY-NC-SA 4.0), Merida by Armando Hernandez Marroquin (GPLv2+), Classic by Cburnett (CC BY-SA 3.0); kings changed for Kish. Opening names: Lichess chess-openings (CC0). Human-style bots: Maia-3 by the CSSLab, University of Toronto, run with maia3-js (MIT) and ONNX Runtime (MIT). Games come from the public Lichess and Chess.com APIs. Mistake labels and accuracy are estimates from a fast engine pass.</footer>
 </div>
 <script type="module" src="./app.js"></script>
 </body>

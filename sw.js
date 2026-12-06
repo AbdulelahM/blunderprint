@@ -1,6 +1,6 @@
 // Kish service worker: keeps the app's files on the device so it opens offline.
 // VERSION changes on every build, which is how a new version gets noticed.
-const VERSION = '1648075c3368';
+const VERSION = 'ec1badf9d64d';
 const CACHE = 'bp-' + VERSION;
 const FONT_CACHE = 'bp-fonts';
 // The human-style bots (Maia-3, ~27 MB) live in their own cache so app updates don't download them again.

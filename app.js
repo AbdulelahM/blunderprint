@@ -17,27 +17,50 @@ const devSet = (k, v) => { try { localStorage.setItem('kish:' + k, JSON.stringif
 /* ---------- sound ---------- */
 // Kish's own move sounds (tools/sounds/make_sounds.py), played through Web Audio so they start instantly.
 const SOUNDS = ['move', 'move-opp', 'capture', 'castle', 'check', 'promote', 'premove', 'illegal', 'start', 'end', 'lowtime'];
+// Volume is stored as the slider position (0–1). Loudness feels logarithmic, so the gain is position^2.5:
+// the lower half of the slider gives fine control over quiet levels (10% ≈ -50 dB, 50% ≈ -15 dB).
+const VOL_CURVE = 2.5;
 const snd = {
   ctx: null, gain: null, bufs: {},
   get on() { return devGet('snd-on', true); },
-  get vol() { return devGet('snd-vol', 0.7); },
+  get vol() { const v = devGet('snd-pos', null); return v != null ? v : Math.pow(devGet('snd-vol', 0.5), 1 / VOL_CURVE); },
+  gainOf(p) { return Math.pow(p, VOL_CURVE); },
   init() {
     if (this.ctx) return;
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     try { this.ctx = new AC(); } catch (e) { return; }
-    this.gain = this.ctx.createGain(); this.gain.gain.value = this.vol; this.gain.connect(this.ctx.destination);
+    this.gain = this.ctx.createGain(); this.gain.gain.value = this.gainOf(this.vol); this.gain.connect(this.ctx.destination);
     for (const n of SOUNDS) fetch('./sounds/' + n + '.mp3').then(r => r.arrayBuffer()).then(x => this.ctx.decodeAudioData(x)).then(bf => { this.bufs[n] = bf; }).catch(() => {});
   },
   play(n) {
-    if (!this.on) return;
+    if (!this.on || this.vol <= 0) return;
     this.init(); if (!this.ctx) return;
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     const bf = this.bufs[n]; if (!bf) return;
     const s = this.ctx.createBufferSource(); s.buffer = bf; s.connect(this.gain); s.start();
   },
-  setOn(v) { devSet('snd-on', !!v); if (v) this.init(); },
-  setVol(v) { devSet('snd-vol', v); if (this.gain) this.gain.gain.value = v; },
+  setOn(v) { devSet('snd-on', !!v); if (v) this.init(); this.sync(); },
+  setVol(p) { devSet('snd-pos', p); if (p > 0 && !this.on) devSet('snd-on', true); if (this.gain) this.gain.gain.value = this.gainOf(p); this.sync(); },
+  // Every sound control (Settings and the one beside each board) shows the same state.
+  sync() {
+    const on = this.on, p = this.vol, live = on && p > 0;
+    document.querySelectorAll('[data-sndctl]').forEach(el => {
+      const r = el.querySelector('input[type=range]'), btn = el.querySelector('.sndbtn');
+      if (r && document.activeElement !== r) r.value = Math.round(p * 100);
+      el.classList.toggle('muted', !live);
+      if (btn) { btn.innerHTML = SND_ICON(live ? p : 0); btn.setAttribute('aria-label', live ? 'Mute sounds' : 'Turn sounds on'); btn.setAttribute('aria-pressed', String(!live)); }
+    });
+    const t = document.getElementById('s-snd'); if (t) t.checked = on;
+  },
 };
+const SND_ICON = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h4l5 4V6L8 10z" fill="currentColor"/>` +
+  (p <= 0 ? '<path d="M17 9.5l5 5M22 9.5l-5 5"/>' : (p > .02 ? '<path d="M16.5 9a4 4 0 0 1 0 6"/>' : '') + (p > .5 ? '<path d="M19 6.5a7.5 7.5 0 0 1 0 11"/>' : '')) + '</svg>';
+// Wire a sound control: tapping the speaker mutes/unmutes, the slider sets the volume.
+function wireSndCtl(el) {
+  const r = el.querySelector('input[type=range]'), btn = el.querySelector('.sndbtn');
+  if (btn) btn.onclick = () => { const live = snd.on && snd.vol > 0; if (live) snd.setOn(false); else { if (snd.vol <= 0) snd.setVol(.5); snd.setOn(true); snd.play('move'); } };
+  if (r) { r.oninput = () => snd.setVol(+r.value / 100); r.onchange = () => snd.play('move'); }
+}
 // Browsers only allow sound after a tap, so get the audio ready on the first one.
 addEventListener('pointerdown', () => { if (snd.on) { snd.init(); if (snd.ctx && snd.ctx.state === 'suspended') snd.ctx.resume().catch(() => {}); } }, { passive: true });
 // The sound for a move, from chess.js's move object.
@@ -56,10 +79,30 @@ const BOARD_THEMES = {
   slate: ['Slate', '#e3e5e8', '#7d8796'], teal: ['Teal', '#efe6d2', '#4f8a8b'], rose: ['Rose', '#f3e4dc', '#c27c6a'],
 };
 const PIECE_STYLES = { maestro: ['Maestro', 'Soft shading'], classic: ['Classic', 'The original look'], merida: ['Merida', 'Tournament style'] };
+// Arrow colours (Settings). `c` is your own arrows; `hint` is the engine's, always a colour that stands apart from yours.
+const ARROW_COLS = {
+  orange: { n: 'Orange', c: '#ffaa00', op: .8, hint: '#5aa2e0' },
+  blue: { n: 'Blue', c: '#3f8ef0', op: .78, hint: '#ffaa00' },
+  purple: { n: 'Purple', c: '#9b6ef3', op: .8, hint: '#ffaa00' },
+};
+// One arrow in board units (viewBox 0 0 8 8), Chess.com style: thick, see-through, a wide head, and knight moves
+// drawn as an L (two squares along, then one across). Drawn as one group so a bent arrow doesn't darken where it turns.
+function arrowSvg(p1, p2, col, op) {
+  const [x1, y1] = p1, [x2, y2] = p2, dx = x2 - x1, dy = y2 - y1;
+  const pts = [[x1, y1]];
+  if ((Math.abs(dx) === 1 && Math.abs(dy) === 2) || (Math.abs(dx) === 2 && Math.abs(dy) === 1)) pts.push(Math.abs(dy) === 2 ? [x1, y2] : [x2, y1]);
+  pts.push([x2, y2]);
+  const [px, py] = pts[pts.length - 2], L = Math.hypot(x2 - px, y2 - py) || 1, ux = (x2 - px) / L, uy = (y2 - py) / L, nx = -uy, ny = ux;
+  const W = .22, HW = .62, HL = .42, tx = x2 - ux * .12, ty = y2 - uy * .12, bx = tx - ux * HL, by = ty - uy * HL;
+  pts[pts.length - 1] = [bx + ux * .02, by + uy * .02];
+  const f = v => Math.round(v * 1000) / 1000;
+  return `<g opacity="${op}"><polyline points="${pts.map(p => f(p[0]) + ',' + f(p[1])).join(' ')}" fill="none" stroke="${col}" stroke-width="${W}" stroke-linejoin="miter" stroke-linecap="butt"/>` +
+    `<polygon points="${f(tx)},${f(ty)} ${f(bx + nx * HW / 2)},${f(by + ny * HW / 2)} ${f(bx - nx * HW / 2)},${f(by - ny * HW / 2)}" fill="${col}"/></g>`;
+}
 const look = {
   get() {
     let o = {}; try { o = JSON.parse(localStorage.getItem('kish:look') || '{}'); } catch (e) {}
-    return { pieces: PIECE_STYLES[o.pieces] ? o.pieces : 'maestro', board: BOARD_THEMES[o.board] ? o.board : 'green' };
+    return { pieces: PIECE_STYLES[o.pieces] ? o.pieces : 'maestro', board: BOARD_THEMES[o.board] ? o.board : 'green', arrows: ARROW_COLS[o.arrows] ? o.arrows : 'orange' };
   },
   set(part) { const o = { ...this.get(), ...part }; try { localStorage.setItem('kish:look', JSON.stringify(o)); } catch (e) {} this.apply(); },
   apply() {
@@ -264,21 +307,12 @@ class Board {
       const [x, y] = this.xy(this.badge.sq);
       html += `<span class="mvbadge lb-${this.badge.k}" style="left:${(x + .5) * 12.5}%;top:${(y - .5) * 12.5}%" title="${esc(lblName(this.badge.k))}">${LBL_ICON[this.badge.k] || ''}</span>`;
     }
-    if (this.arrow) {
-      const [x1, y1] = this.xy(this.arrow[0]), [x2, y2] = this.xy(this.arrow[1]);
-      const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
-      const ex = x2 - ux * .32, ey = y2 - uy * .32, px = -uy, py = ux;
-      html += `<svg class="arrow" viewBox="0 0 8 8"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="#f2a33a" stroke-width=".2" stroke-linecap="round" opacity=".9"/><polygon points="${x2 - ux * .05},${y2 - uy * .05} ${ex + px * .26},${ey + py * .26} ${ex - px * .26},${ey - py * .26}" fill="#f2a33a" opacity=".95"/></svg>`;
-    }
+    const AC = ARROW_COLS[look.get().arrows];
+    if (this.arrow) html += `<svg class="arrow" viewBox="0 0 8 8">${arrowSvg(this.xy(this.arrow[0]), this.xy(this.arrow[1]), AC.hint, .75)}</svg>`;
     const ar = [...this.marks.arrows.values()];
     if (this.rdrag && this.rdrag.to && this.rdrag.to !== this.rdrag.from) ar.push([this.rdrag.from, this.rdrag.to, true]);
     if (ar.length) {
-      html += '<svg class="marks" viewBox="0 0 8 8">' + ar.map(([a, b, ghost]) => {
-        const [x1, y1] = this.xy(a), [x2, y2] = this.xy(b);
-        const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
-        const sx = x1 + ux * .25, sy = y1 + uy * .25, ex = x2 - ux * .38, ey = y2 - uy * .38, px = -uy, py = ux;
-        return `<g opacity="${ghost ? .55 : .8}"><line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="#15781b" stroke-width=".16" stroke-linecap="round"/><polygon points="${x2 - ux * .1},${y2 - uy * .1} ${ex + px * .26},${ey + py * .26} ${ex - px * .26},${ey - py * .26}" fill="#15781b"/></g>`;
-      }).join('') + '</svg>';
+      html += '<svg class="marks" viewBox="0 0 8 8">' + ar.map(([a, b2, ghost]) => arrowSvg(this.xy(a), this.xy(b2), AC.c, ghost ? AC.op * .6 : AC.op)).join('') + '</svg>';
     }
     if (this.promo) {
       // Promotion picker: queen on the promotion square, then knight, rook and bishop toward the middle.
@@ -1566,6 +1600,7 @@ const gh = {
     this.fb('', this.src ? `You played <strong>${esc(this.src.san)}</strong> here and it went wrong. Play it out better.` : 'Good luck.');
     this.recordText();
     this.turnStart = performance.now(); this.lowPlayed = false; snd.play('start');
+    showBoard($('gh-stage'));
     clearInterval(this.timer); this.timer = setInterval(() => this.tickClock(), 100);
     this.sync();
     if (this.chess.turn() !== this.me) this.ghostMove();
@@ -2723,6 +2758,11 @@ function initImprove() {
 // Newest release first. Add a release here when pushing changes people will notice; `id` must be new each time.
 // go: where "Show me" takes you (a tab, optionally a element to scroll to).
 const NEWS = [
+  { id: '2026-12-06b', date: '6 December', items: [
+    { ic: 'slide', t: 'Board fits your window', d: 'The board now sizes itself to fit your screen, so a half-screen laptop window shows the whole board and both clocks without zooming.', go: ['play'] },
+    { ic: 'sound', t: 'Sound beside the board', d: 'Mute or change the volume right next to the board while you play. The slider now goes much quieter too.', go: ['play'] },
+    { ic: 'arrow', t: 'New arrows', d: 'Thicker, Chess.com-style arrows, and knight arrows now bend into an L. Pick orange, blue or purple in Settings.', go: ['settings', 'look-arrows'] },
+  ] },
   { id: '2026-12-06', date: '6 December', items: [
     { ic: 'bot', t: 'Bots that play like people', d: 'Every bot now plays like a real player at its level, mistakes and all. New lineup from 700 up to a 2700 boss, with ratings measured in test games.', go: ['play'] },
     { ic: 'slide', t: 'Smoother games', d: 'Pieces slide into place, and a piece in your hand stays there when the bot moves.', go: ['play'] },
@@ -2734,6 +2774,7 @@ const NEWS_IC = {
   bot: '<path d="M12 3v3M7 9h10a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3z"/><circle cx="9.5" cy="14" r="1.2" fill="currentColor"/><circle cx="14.5" cy="14" r="1.2" fill="currentColor"/>',
   slide: '<path d="M4 12h12M12 7l5 5-5 5"/><path d="M4 7v10" opacity=".5"/>',
   sound: '<path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>',
+  arrow: '<path d="M5 19V9h9"/><path d="M11 5l4 4-4 4"/>',
   clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 3h6"/>',
 };
 const news = {
@@ -2761,7 +2802,7 @@ const news = {
       const b = e.target.closest('.nw-go'); if (!b) return;
       const [tab, target] = items[+b.dataset.i].go; close();
       location.hash = '#' + tab;
-      if (target) setTimeout(() => { const t = $(target); if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); const c = t.closest('.sndrow, .card'); if (c) { c.classList.add('nw-flash'); setTimeout(() => c.classList.remove('nw-flash'), 1600); } } }, 250);
+      if (target) setTimeout(() => { const t = $(target); if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); const c = t.closest('.sndrow, .sw, .card'); if (c) { c.classList.add('nw-flash'); setTimeout(() => c.classList.remove('nw-flash'), 1600); } } }, 250);
     };
     const onKey = e => { if (e.key === 'Escape') { removeEventListener('keydown', onKey); if (!el.hidden) close(); } }; addEventListener('keydown', onKey);
   },
@@ -2879,18 +2920,19 @@ function renderLook() {
     btn.querySelectorAll('[data-p]').forEach(i => { const el = holder.querySelector('#pv-' + set + '-' + i.dataset.p); i.innerHTML = `<svg viewBox="0 0 40 40">${el ? el.outerHTML.replace(/\sid="[^"]*"/, '') : ''}</svg>`; });
   });
   $('look-board').innerHTML = Object.entries(BOARD_THEMES).map(([k, [n, li, dk]]) => `<button type="button" class="swb${l.board === k ? ' on' : ''}" data-board="${k}" aria-pressed="${l.board === k}"><i><s style="background:${li}"></s><s style="background:${dk}"></s><s style="background:${dk}"></s><s style="background:${li}"></s></i>${n}</button>`).join('');
+  $('look-arrows').innerHTML = Object.entries(ARROW_COLS).map(([k, a]) => `<button type="button" class="swb swa${l.arrows === k ? ' on' : ''}" data-arrows="${k}" aria-pressed="${l.arrows === k}"><i><svg viewBox="0 0 2 2">${arrowSvg([.35, 1.65], [1.65, .35], a.c, 1).replace(/stroke-width="[^"]+"/, 'stroke-width=".3"')}</svg></i>${a.n}</button>`).join('');
   if (!lookBoard) lookBoard = new Board($('look-preview'));
   lookBoard.set('r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R2QKB1R w KQ - 0 9', { orient: 'w' });
+  // Show the arrow colour on the preview: a knight move (bent) and a straight one.
+  lookBoard.marks.arrows.clear(); lookBoard.marks.arrows.set('f3g5', ['f3', 'g5']); lookBoard.marks.arrows.set('d1c2', ['d1', 'b3']); lookBoard.render();
 }
 function initSettings() {
-  // Sound: on/off, volume, and a test button that plays a move and a capture.
-  const sr = $('s-snd'), sv = $('s-vol'), paint = () => { sr.checked = snd.on; sv.value = Math.round(snd.vol * 100); sv.disabled = !snd.on; sv.closest('.sndrow').classList.toggle('off', !snd.on); };
-  sr.onchange = () => { snd.setOn(sr.checked); paint(); if (sr.checked) snd.play('move'); };
-  sv.oninput = () => snd.setVol(+sv.value / 100);
-  sv.onchange = () => snd.play('move');
+  // Sound: on/off switch here, plus the shared speaker + volume control (also shown beside the boards).
+  $('s-snd').onchange = () => { snd.setOn($('s-snd').checked); if ($('s-snd').checked) snd.play('move'); };
   $('s-sndtest').onclick = () => { snd.play('move'); setTimeout(() => snd.play('capture'), 350); setTimeout(() => snd.play('check'), 700); };
-  paint();
+  document.querySelectorAll('[data-sndctl]').forEach(wireSndCtl); snd.sync();
   $('look-pieces').onclick = e => { const b = e.target.closest('[data-pieces]'); if (b) { look.set({ pieces: b.dataset.pieces }); renderLook(); } };
+  $('look-arrows').onclick = e => { const b = e.target.closest('[data-arrows]'); if (b) { look.set({ arrows: b.dataset.arrows }); renderLook(); for (const st2 of stages) st2.board.render(); } };
   $('look-board').onclick = e => { const b = e.target.closest('[data-board]'); if (b) { look.set({ board: b.dataset.board }); renderLook(); } };
   renderLook();
   $('s-name').onchange = e => { const v = e.target.value.trim(); if (!v || !st.p) return; st.p.name = v.slice(0, 30); saveProfiles(); renderHeader(); fillSettings(); };
@@ -2932,6 +2974,46 @@ function currentTab() {
   if (h === 'improve') h = 'train';   // Improve now lives inside Train
   if (!st.profiles.length) return 'setup';
   return TABS.includes(h) ? h : 'train';
+}
+
+/* ---------- fit the board to the window ---------- */
+// The board takes the largest size that fits both the width and the HEIGHT of the window, so the whole board
+// and its clocks are visible without zooming (e.g. a laptop window snapped to half the screen). If the side
+// panel would squeeze the board, it moves underneath instead.
+const SIDE_MIN = 270, GAP = 22;
+function fitBoards() {
+  const navH = innerWidth < 900 ? 78 : 0;   // the phone/tablet tab bar covers the bottom of the screen
+  document.querySelectorAll('.trainer').forEach(tr => {
+    if (!tr.offsetParent) return;
+    const col = tr.querySelector('.boardcol'), board = col && col.querySelector('.board');
+    if (!board || !board.offsetWidth) return;
+    const cw = tr.parentElement.clientWidth;
+    const extraH = col.offsetHeight - board.offsetHeight, extraW = col.clientWidth - board.offsetWidth;
+    // Room above the board counts too (up to 200px), except in a game, which scrolls the board into view instead.
+    const above = tr.closest('#pl-game') ? 0 : Math.min(200, Math.max(0, col.getBoundingClientRect().top + scrollY));
+    const byHeight = Math.floor(innerHeight - navH - extraH - 16 + extraW - above);
+    const narrow = innerWidth <= 760;
+    let size, stack;
+    if (narrow) { size = Math.min(cw, byHeight); stack = true; }
+    else {
+      const beside = Math.min(byHeight, cw - SIDE_MIN - GAP), under = Math.min(byHeight, cw);
+      stack = under - beside > 80; size = stack ? under : beside;
+    }
+    size = Math.max(260, Math.min(size, 900));
+    if (Math.abs((parseFloat(tr.style.getPropertyValue('--bw')) || 0) - size) > 2) tr.style.setProperty('--bw', size + 'px');
+    tr.classList.toggle('stack', stack);
+  });
+}
+let fitRaf = 0;
+const fitSoon = () => { cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(fitBoards); };
+addEventListener('resize', fitSoon);
+addEventListener('hashchange', () => setTimeout(fitSoon, 0));
+// When a game starts and the board doesn't fully show, scroll so the board and both clocks are on screen.
+function showBoard(el) {
+  const col = el && el.closest('.boardcol'); if (!col) return;
+  fitBoards();
+  const r = col.getBoundingClientRect(), navH = innerWidth < 900 ? 78 : 0;
+  if (r.top < 0 || r.bottom > innerHeight - navH) scrollTo({ top: scrollY + r.top - 8, behavior: 'smooth' });
 }
 function showTab() {
   const tab = currentTab();
@@ -2977,7 +3059,7 @@ async function boot() {
   if (st.profiles.length) {
     await loadProfile(st.profiles.some(p => p.id === active) ? active : st.profiles[0].id);
   } else { renderHeader(); refilter(); }
-  showTab();
+  showTab(); fitBoards();
   news.check();
   if (st.p) syncProfile().catch(() => {});
   // Let the first screen paint and settle before the engine (a large WebAssembly file) starts compiling.

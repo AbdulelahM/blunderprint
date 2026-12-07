@@ -183,6 +183,15 @@ input[type=file] { font-size: 14px; color: var(--dim); }
 .pc.drag { z-index: 5; }
 .pc.anim { transition: transform .15s ease-out; z-index: 3; }
 .bov { display: contents; }
+.talkrow { position: relative; }
+.talkbtn { margin-left: auto; width: 42px; height: 42px; border: 0; border-radius: 10px; background: var(--raise); color: var(--ink); display: grid; place-items: center; cursor: pointer; padding: 0; flex: none; }
+.talkbtn svg { width: 22px; height: 22px; } .talkbtn.off { color: var(--dim); } .talkbtn[hidden] { display: none; }
+.talkbtn:not([hidden]) + .sndctl { margin-left: 0; }
+.talk { position: absolute; left: 0; top: calc(100% + 2px); z-index: 12; max-width: min(86%, 420px); background: #f3f2f0; color: #262522; font-weight: 800; font-size: 15px; line-height: 1.35;
+  padding: 9px 13px; border-radius: 4px 14px 14px 14px; box-shadow: 0 8px 22px rgba(0,0,0,.4); pointer-events: none; opacity: 0; transform: translateY(-6px) scale(.96); transform-origin: top left; transition: opacity .2s, transform .2s; }
+.talk.show { opacity: 1; transform: none; }
+.talk::before { content: ""; position: absolute; left: 14px; top: -6px; border: 6px solid transparent; border-top: 0; border-bottom-color: #f3f2f0; }
+.sndrow .sndlab { font-weight: 800; color: var(--ink); font-size: 15px; }
 .credits { margin-top: 22px; color: var(--dim); font-size: 13px; font-weight: 700; }
 .credits summary { cursor: pointer; font-weight: 900; color: var(--dim); }
 .credits p { margin: 8px 0 0; line-height: 1.5; }
@@ -223,7 +232,7 @@ input[type=file] { font-size: 14px; color: var(--dim); }
 .nw-ic.xs { width: 26px; height: 26px; border-radius: 7px; } .nw-ic.xs svg { width: 15px; height: 15px; }
 .nws.home { background: var(--panel); border-radius: 10px; border: 0; padding: 12px 6px 8px; margin: 12px 0 0; }
 .nws.home .nws-it { padding: 9px 12px; }
-.nw-fit { color: #8fc6e8; } .nw-follow { color: #e8a0c8; } .nw-train { color: var(--good); } .nw-rush { color: #f2c46a; } .nw-label { color: #6fc3c0; } .nw-book { color: #c9b28a; }
+.nw-talk { color: #f08a7a; } .nw-fit { color: #8fc6e8; } .nw-follow { color: #e8a0c8; } .nw-train { color: var(--good); } .nw-rush { color: #f2c46a; } .nw-label { color: #6fc3c0; } .nw-book { color: #c9b28a; }
 @media (min-width: 900px) { .nws.home { display: none; } }
 @media (max-width: 899px) { header.top .nws { display: none; } }
 .nw-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--raise); color: var(--ink); }
@@ -793,7 +802,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
     <div class="trainbar" id="tr-bar" hidden>
       <button class="btn quiet back" id="tr-back" type="button">‹ Train</button>
       <span class="grow"></span>
-      <div class="seg" id="pz-order" aria-label="Order"><button type="button" data-o="new" class="on">Newest<span class="lg"> games</span></button><button type="button" data-o="rand">Random</button></div>
+      <div class="seg" id="pz-order" aria-label="Order"><button type="button" data-o="new" class="on">Newest<span class="lg">&nbsp;games</span></button><button type="button" data-o="rand">Random</button></div>
       <select class="inline" id="pz-filter" aria-label="Mistake type"></select>
       <span class="rbest" id="dr-best" hidden></span>
     </div>
@@ -882,7 +891,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
       </div>
       <div class="trainer">
         <div class="boardcol">
-          <div class="clocks"><span class="who"><span class="nm" id="gh-top-name">Ghost</span><span class="caps" id="gh-top-caps"></span></span><span class="clk" id="gh-top-clk">3:00</span></div>
+          <div class="clocks talkrow"><span class="who"><span class="nm" id="gh-top-name">Ghost</span><span class="caps" id="gh-top-caps"></span></span><span class="clk" id="gh-top-clk">3:00</span><span class="talk" id="gh-talk" aria-live="polite"></span></div>
           <div id="gh-stage"></div>
           <div class="clocks"><span class="who"><span class="nm" id="gh-bot-name">You</span><span class="caps" id="gh-bot-caps"></span></span><span class="clk" id="gh-bot-clk">3:00</span></div>
         </div>
@@ -891,6 +900,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
             <button class="btn quiet" id="gh-undo" type="button" disabled>Take back</button>
             <button class="btn quiet" id="gh-resign" type="button" disabled>Resign</button>
             <button class="btn primary" id="gh-start" type="button" hidden>Rematch</button>
+            <button class="talkbtn" id="gh-talkbtn" type="button"></button>
             <div class="sndctl" data-sndctl title="Sound"><button class="sndbtn" type="button"></button><input type="range" min="0" max="100" step="1" aria-label="Sound volume"></div>
           </div>
           <div class="fb" id="gh-fb"></div>
@@ -906,9 +916,9 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
     <div class="anhead">
       <h1>Analyse</h1>
       <div class="btns">
-        <button class="btn quiet" id="an-new" type="button">New<span class="lg"> board</span></button>
-        <button class="btn quiet" id="an-setup" type="button">Set up<span class="lg"> position</span></button>
-        <label class="btn quiet" id="an-import" for="an-file" tabindex="0">Import<span class="lg"> screenshot</span></label>
+        <button class="btn quiet" id="an-new" type="button">New<span class="lg">&nbsp;board</span></button>
+        <button class="btn quiet" id="an-setup" type="button">Set up<span class="lg">&nbsp;position</span></button>
+        <label class="btn quiet" id="an-import" for="an-file" tabindex="0">Import<span class="lg">&nbsp;screenshot</span></label>
         <input type="file" id="an-file" accept="image/*" hidden>
       </div>
     </div>
@@ -1032,6 +1042,8 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
           <div class="sndctl wide" data-sndctl><button class="sndbtn" type="button"></button><input type="range" id="s-vol" min="0" max="100" step="1" aria-label="Sound volume"></div>
           <button class="btn quiet" id="s-sndtest" type="button">Test</button>
         </div>
+        <div class="sndrow"><span class="sndlab">Style</span><div class="seg" id="s-sndstyle" role="radiogroup" aria-label="Sound style"></div></div>
+        <div class="sndrow"><label class="tog" title="Bots talk trash during games"><input type="checkbox" id="s-talk"><span></span></label><span class="sndlab">Bots talk trash during games</span></div>
         <p class="note" style="margin:0">Applies to every board, on this device.</p>
       </div>
       <div class="lookprev"><div id="look-preview"></div></div>

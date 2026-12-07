@@ -20,9 +20,13 @@ const SOUNDS = ['move', 'move-opp', 'capture', 'castle', 'check', 'promote', 'pr
 // Volume is stored as the slider position (0–1). Loudness feels logarithmic, so the gain is position^2.5:
 // the lower half of the slider gives fine control over quiet levels (10% ≈ -50 dB, 50% ≈ -15 dB).
 const VOL_CURVE = 2.5;
+// Sound styles (all made from scratch: tools/sounds/make_sets.py). Soft is the default.
+const SND_STYLES = { soft: 'Soft', wood: 'Wood', click: 'Click' };
 const snd = {
   ctx: null, gain: null, bufs: {},
   get on() { return devGet('snd-on', true); },
+  get style() { const s = devGet('snd-style', 'soft'); return SND_STYLES[s] ? s : 'soft'; },
+  setStyle(s) { devSet('snd-style', s); this.load(); },
   get vol() { const v = devGet('snd-pos', null); return v != null ? v : Math.pow(devGet('snd-vol', 0.5), 1 / VOL_CURVE); },
   gainOf(p) { return Math.pow(p, VOL_CURVE); },
   init() {
@@ -30,7 +34,13 @@ const snd = {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     try { this.ctx = new AC(); } catch (e) { return; }
     this.gain = this.ctx.createGain(); this.gain.gain.value = this.gainOf(this.vol); this.gain.connect(this.ctx.destination);
-    for (const n of SOUNDS) fetch('./sounds/' + n + '.mp3').then(r => r.arrayBuffer()).then(x => this.ctx.decodeAudioData(x)).then(bf => { this.bufs[n] = bf; }).catch(() => {});
+    this.load();
+  },
+  // Load the chosen style's sounds (switching style reloads them).
+  load() {
+    if (!this.ctx) return;
+    const style = this.style, bufs = {}; this.bufs = bufs;
+    for (const n of SOUNDS) fetch('./sounds/' + style + '/' + n + '.mp3').then(r => r.arrayBuffer()).then(x => this.ctx.decodeAudioData(x)).then(bf => { bufs[n] = bf; }).catch(() => {});
   },
   play(n) {
     if (!this.on || this.vol <= 0) return;
@@ -1599,7 +1609,7 @@ const gh = {
     $('gh-title').innerHTML = bot ? `<b>vs ${esc(bot.name)}</b><span>${tcLabel(pl.tc)} · you play ${this.me === 'w' ? 'White' : 'Black'} · no takebacks</span>` : `<b>vs The Ghost</b><span>About ${this.elo} · ${tcLabel(pl.tc)} · ${this.src ? 'from one of your blunders' : 'you play ' + (this.me === 'w' ? 'White' : 'Black')} · takebacks allowed</span>`;
     this.fb('', this.src ? `You played <strong>${esc(this.src.san)}</strong> here and it went wrong. Play it out better.` : 'Good luck.');
     this.recordText();
-    this.turnStart = performance.now(); this.lowPlayed = false; snd.play('start');
+    this.turnStart = performance.now(); this.lowPlayed = false; snd.play('start'); talk.start(); $('gh-talkbtn').hidden = !this.bot;
     showBoard($('gh-stage'));
     clearInterval(this.timer); this.timer = setInterval(() => this.tickClock(), 100);
     this.sync();
@@ -1641,6 +1651,7 @@ const gh = {
     const mine = this.live(this.me);
     $('gh-bot-clk').classList.toggle('pmshort', this.on && this.useClock && this.pre.length > 0 && this.pre.length * 0.1 >= mine);
     if (this.on && this.useClock && !this.lowPlayed && mine < 10 && pl.base >= 60) { this.lowPlayed = true; snd.play('lowtime'); }
+    if (this.on && this.chess && this.chess.turn() === this.me) talk.clock(mine);
     if (this.on && this.useClock) {
       const t = this.chess.turn();
       if (this.live(t) <= 0) this.end(t === this.me ? 'loss' : 'win', t === this.me ? 'You ran out of time.' : `${this.oppName} ran out of time.`);
@@ -1659,6 +1670,7 @@ const gh = {
     this.mvs.push({ san: mv.san, uci: mv.from + mv.to + (mv.promotion || ''), from: mv.from, to: mv.to, piece: mv.piece, captured: mv.captured || null, color: mv.color, clk: null });
     this.fens.push(this.chess.fen());
     this.sync();
+    if (!this.chess.isGameOver()) talk.moved(mv);
     if (this.chess.isCheckmate()) return this.end(col === this.me ? 'win' : 'loss', col === this.me ? `Checkmate. You beat ${this.bot ? this.bot.name : 'the ghost'}.` : `Checkmate. ${this.oppName} got you.`), true;
     if (this.chess.isGameOver()) return this.end('draw', 'Draw.'), true;
     return false;
@@ -1762,7 +1774,7 @@ const gh = {
   },
   end(result, msg) {
     if (!this.on) return;
-    this.on = false; clearInterval(this.timer); this.gtok++; snd.play('end');
+    this.on = false; clearInterval(this.timer); this.gtok++; snd.play('end'); talk.end(result);
     if (this.bot) { const all = botRecs(), r = all[this.bot.id] || { win: 0, draw: 0, loss: 0 }; r[result]++; all[this.bot.id] = r; pls.set('bots10', all); }
     else { const rec = pls.get('ghost', { win: 0, draw: 0, loss: 0, assisted: 0 }); rec[result]++; if (this.undos) rec.assisted = (rec.assisted || 0) + 1; pls.set('ghost', rec); }
     $('gh-resign').disabled = true; $('gh-undo').disabled = true; $('gh-start').hidden = false; pl.leaveArmed = false; $('gh-back').textContent = '‹ Opponents'; pl.render();
@@ -1799,6 +1811,190 @@ const gh = {
 // Called whenever records may have changed (also from markDirty).
 function ghRecord() { gh.recordText(); }
 
+
+/* ---------- bot trash talk ---------- */
+// The named bots talk at key moments: the start, your blunders, when they win material or are winning big,
+// when you come back (then they get humbled), when your clock runs low, and at the end.
+// English with a little Arabizi; classical insults only (no swearing, no religious curses).
+// So it doesn't get old: every bot has its own lines for each moment, some lines are put together from parts,
+// some talk about what actually happened (the piece, your record, rematches, the clock), and the app remembers
+// which lines you've heard from each bot, across games, and only repeats one once you've heard the rest.
+
+// Every line is written whole, with its insult (if any) placed where it sounds natural and chosen to fit the joke:
+// ya jahil (ignorant), ya ahmaq (fool), ya himar (donkey), ya bahima (beast), ya safih (idiot).
+// Placeholders: {n} your name, {p} the piece, {k} a count.
+
+// Lines every bot can use, on top of its own. Short and dry: confident, not jokey.
+const TALK_ALL = {
+  blunder: [
+    'Thakilatka ummuk. What was that?', 'Ya himar, you just gave that away.', 'That\'s it? That\'s your move?',
+    'You didn\'t even look, did you.', 'I didn\'t have to do anything there.', 'Wallah, that one hurt to watch.',
+    'Check what you\'re hanging, ya ahmaq.', 'Free.', 'You saw that, right? No? Okay.',
+    'Keep playing like that. Please.', 'Ya safih... why?', 'That\'s a gift, and I\'m taking it.',
+  ],
+  grab: [
+    'Thanks for the {p}.', 'I\'ll take that {p}.', 'One {p} down.', 'That {p} was just sitting there.',
+    'Your {p}. Mine now.', 'You keep handing me pieces, ya himar.', 'Free {p}. Appreciated.', 'Ya ahmaq, you forgot your {p} was there.',
+  ],
+  gloat: [
+    'Khalas. This one\'s done.', 'You can resign. I won\'t tell anyone.', 'It\'s over. You just don\'t know it yet.', 'Look at your position, ya safih.',
+    'I could finish this with my eyes closed.', 'No way back from here.', 'Not if, just when.', 'Yalla, let\'s finish it.',
+  ],
+  humbled: [
+    'Wait. La aba lak, where did that come from?', 'Okay. That was good.', 'Hm. I didn\'t see that.', 'Wallah... fine. Fair.',
+    'Alright, now I\'m awake.', 'Take back the "ya himar". For now.', 'Since when do you play like this?', 'Not bad. Don\'t get comfortable.',
+  ],
+  lowtime: ['Ten seconds. Still thinking?', 'Clock, ya ahmaq.', 'Yalla, you\'re running out.', 'Move, ya safih. Your flag\'s about to fall.'],
+  draw: ['A draw. Don\'t get used to it.', 'Half a point. Take it and go.', 'A draw? I was being generous.', 'Even. This time.'],
+  // About your history with this bot (used at the start of a game).
+  streakBot: ['That\'s {k} in a row for me, {n}.', '{k} straight wins against you. Make it {k} plus one?'],
+  streakYou: ['You beat me {k} times in a row. Not today.', '{k} in a row. Enjoy it while it lasts, {n}.'],
+  revenge: ['You got lucky last time. Round two.', 'Last game was a fluke.', 'I let that one go last time. Not today.'],
+  rematch: ['Back again? That\'s game {k} today.', 'Game {k} today, ya ahmaq. Still haven\'t learned?', 'Again? Fine. Game {k}.'],
+};
+
+// Each bot's own lines, weakest to strongest. A light touch of who they were, not a costume.
+const TALK_BOT = {
+  mamun: {   // Level 1, 700: a caliph who rules an empire but can't manage 32 chessmen
+    start: ['I run an empire. I can handle you.', 'A caliph against {n}. Let\'s go.', 'Sit down. Let\'s get this done.',
+      'I command armies. This is nothing.', 'My court is watching. Don\'t embarrass yourself.', 'Your move, {n}.', 'Make it quick. I have a palace to run.', 'Begin. I\'m in a good mood today.'],
+    win: ['Go home, ya bahima.', 'The caliph wins. Write that down.', 'That\'s how it\'s done.', 'An empire and a chess game. Good day.', 'Baghdad will hear about this.', 'Bring an army next time.'],
+    lose: ['...the board was crooked. Again.', 'Fine. Bad day. Rematch.', 'This didn\'t happen.', 'I was distracted. State business.', 'Again. Now.', 'Running an empire is easier than this.'],
+    blunder: ['Ya himar, my servants play better than that.', 'A caliph would never.', 'Is that how they play where you\'re from?', 'That move should be illegal.', 'My cook plays better, ya ahmaq.'],
+    humbled: ['...the caliph is not amused.', 'Who let you into the palace?', 'My advisors didn\'t warn me about you.', 'Wallah, I need to practise.'],
+  },
+  harun: {   // Level 2, 1000: the caliph of the Thousand and One Nights, patron of the game
+    start: ['Let\'s see if you\'re worth my time, {n}.', 'Sit. Show me something.', 'I\'ve watched the best play. Go on.',
+      'Entertain me, {n}.', 'I collect strong players. Prove you\'re one.', 'Yalla, show me what you\'ve got.', 'Baghdad is watching, {n}.', 'Your move.'],
+    win: ['Not much of a story.', 'Too easy. Bring me someone real.', 'Short game. Shorter than I hoped.', 'Gold for me, nothing for you.', 'That\'s the end of that.', 'Practise, ya jahil. Then come back.'],
+    lose: ['Hm. Maybe you\'ve earned a gold coin.', 'Wallah, nobody at my court plays like that. Again.', 'I didn\'t see that ending coming.', 'Fine. One night. Then I want revenge.', 'Who are you?', 'We don\'t talk about this one.'],
+    blunder: ['That move needs explaining.', 'Nothing can save that position now.', 'Ya himar, what was the plan there?', 'I\'m laughing. That\'s not good for you.', 'My jester plays better, ya ahmaq.'],
+    humbled: ['...now this is getting interesting.', 'From you? Didn\'t expect that.', 'Hm. Maybe you\'re better than I thought.', 'Okay, {n}. You have my attention.'],
+  },
+  rabrab: {  // Level 3, 1500: a top master at al-Ma'mun's court, a snob
+    start: ['I beat better than you at court every day.', 'Another one who thinks he can play.', 'You know who I am, right?',
+      'Don\'t waste my time, {n}.', 'The caliph pays me to beat people like you.', 'Let\'s get this over with.', 'I\'ve seen your games, {n}. Brave of you.', 'Masters don\'t need a warm-up. Begin.'],
+    win: ['As expected. Next.', 'That\'s enough.', 'And that\'s why I sit with the caliph.', 'Study that one, ya jahil.', 'Nothing special. Just a master\'s day.', 'Come back when you\'re a master.'],
+    lose: ['...don\'t tell the caliph.', 'Lucky. Again.', 'I was being generous.', 'That doesn\'t happen at court.', 'One win doesn\'t make you a master, {n}.', 'Again. I insist.'],
+    blunder: ['A master would never.', 'Beginner\'s move.', 'Children at court play better, ya ahmaq.', 'That\'s why you\'re not invited to the palace.', 'Painful.'],
+    humbled: ['...where did you learn that?', 'Hm. Maybe you belong at court.', 'Okay. Now I\'m paying attention.', 'Interesting, {n}.'],
+  },
+  adli: {    // Level 4, 1800: wrote the first known book on chess
+    start: ['I wrote the book on this. Literally.', 'Let\'s see which chapter you skipped.', 'Every move you make, I\'ve already written about.',
+      'Did you read my book? We\'ll find out.', 'I hope you studied, {n}.', 'Your move. I know what\'s coming.', 'Let\'s see what you learned.', 'Chapter one. Begin.'],
+    win: ['Read chapter one, ya jahil. Then come back.', 'That one\'s going in my next book.', 'I wrote about that exact mistake.', 'Another example for the book.', 'Study harder.', 'You\'ll be a footnote.'],
+    lose: ['...that wasn\'t in my book.', 'Fine. You did read it.', 'I need to rewrite a chapter now.', 'Tear out that page.', 'Maybe you should write the next book.', 'An error in my book? Again.'],
+    blunder: ['Ya jahil, that\'s in chapter one. Under "don\'t".', 'That move is in my book. As a mistake.', 'Did you skip the whole book?', 'I warned about exactly that.', 'Basic, ya ahmaq. Basic.'],
+    humbled: ['...that\'s not in my book.', 'I\'m taking notes on this.', 'Hm. New chapter.', 'Wait. Let me think.'],
+  },
+  razi: {    // Level 5, 2100: beat al-Adli in 847, in front of the caliph
+    start: ['I beat al-Adli in front of the caliph. You\'re a warm-up.', 'Let\'s make this quick.', 'al-Adli lost to me. So will you.',
+      'Champions don\'t lose to people like you.', 'Show me your best. It won\'t matter.', 'I didn\'t beat al-Adli to lose to you, {n}.', 'Your move. Make it count.', 'Yalla.'],
+    win: ['al-Adli lasted longer.', 'Warm-up done. Bring someone real.', 'That\'s why I\'m the champion.', 'You lost faster than al-Adli.', 'Too easy.', 'Next.'],
+    lose: ['...the caliph wasn\'t watching, right?', 'Well played. Don\'t let it go to your head.', 'Not even al-Adli did that to me.', 'You\'ll be famous for this. Don\'t enjoy it.', 'Champion against champion. Again.', 'Bad day. Happens.'],
+    blunder: ['al-Adli at least made me work.', 'Thanks for that.', 'That move gets you laughed out of the palace.', 'Too easy.', 'Seriously, ya ahmaq?'],
+    humbled: ['...okay, you can play.', 'That was real chess.', 'Not even al-Adli found that.', 'Now it\'s a game.'],
+  },
+  suli: {    // Level 6, 2400: the greatest of his age, and a famous teacher
+    start: ['Sit down. Today\'s lesson starts now.', 'I\'ve taught kings. Let\'s see what you know, {n}.', 'Class is in session.',
+      'This is the test, {n}.', 'Pay attention. I only show it once.', 'Let\'s see what you\'ve learned.', 'Your move, student.', 'Begin.'],
+    win: ['Class dismissed.', 'Study. Then come back.', 'Replay this game. All of it.', 'You failed the test. Again tomorrow.', 'Good lesson. For me.', 'Go home and study, ya jahil.'],
+    lose: ['...the student beat the teacher. Wallah, proud and angry.', 'Do it again and I\'ll believe it.', 'I taught you too well.', 'Fine. You pass. Barely.', 'Today the lesson was for me.', 'Again.'],
+    blunder: ['That fails the class.', 'Ya ahmaq, were you listening at all?', 'I teach beginners not to do that.', 'Wrong.', 'No. Just no.'],
+    humbled: ['...now that\'s a student worth teaching.', 'You were listening after all.', 'Good. Very good.', 'The student wakes up.'],
+  },
+  tabrizi: { // Boss, 2700: Timur's champion; Timur said he had no rival as a ruler, and this man none at chess
+    start: ['Timur had no rival as a ruler. I have none at chess.', 'You came to play me? Thakilatka ummuk, brave.', 'Timur\'s champion against {n}. Okay.',
+      'I don\'t lose. Today won\'t be different.', 'Kings sent their best. They all went home.', 'Pick a colour. It won\'t matter.', 'Your move, {n}. Make it a good one.', 'Yalla.'],
+    win: ['Unbeaten. Khalas.', 'Tell people you lasted this long.', 'Timur would have finished you faster.', 'Still undefeated.', 'Next.', 'Ya safih, did you really think you had a chance?'],
+    lose: ['...la aba lak. Who are you?', 'Nobody does this to me. Rematch.', 'Timur can never hear about this.', 'You beat me? Again. Now.', 'Fine. You\'re good.', 'That doesn\'t happen to me.'],
+    blunder: ['Thank you.', 'You came all this way to play that?', 'Thakilatka ummuk.', 'Ya bahima, I could beat you with just my king.', 'Embarrassing.'],
+    humbled: ['...la aba lak. You\'re dangerous.', 'Okay. Now I\'m serious.', 'Nobody pushes me like this.', 'Hm. Respect. A little.'],
+  },
+};
+
+const PIECE_NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' };
+const TALK_ICON = on => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-4 4v-4H4z"/>` +
+  (on ? '<path d="M8 9.5h8M8 12.5h5"/>' : '<path d="M3 3l18 18"/>') + '</svg>';
+const talk = {
+  get on() { return devGet('talk-on', true); },
+  setOn(v) { devSet('talk-on', !!v); this.sync(); if (!v) this.hide(); },
+  rand(a) { return a[Math.floor(Math.random() * a.length)]; },
+  fill(line, ctx = {}) {
+    return line.replace(/\{n\}/g, st.p ? st.p.name : 'you').replace(/\{p\}/g, ctx.p || 'piece').replace(/\{k\}/g, ctx.k != null ? ctx.k : '');
+  },
+  // Pick a line you haven't heard from this bot yet (remembered across games, per profile);
+  // once you've heard them all, the cycle starts again.
+  pick(kind, pool) {
+    const H = pls.get('talk-heard', {}), key = gh.bot.id + ':' + kind, seen = new Set(H[key] || []);
+    let fresh = pool.filter(l => !seen.has(l));
+    if (!fresh.length) { seen.clear(); fresh = pool.slice(); }
+    const line = this.rand(fresh); seen.add(line); H[key] = [...seen]; pls.set('talk-heard', H);
+    return line;
+  },
+  pool(kind) { return ((TALK_BOT[gh.bot.id] || {})[kind] || []).concat(TALK_ALL[kind] || []); },
+  // Your recent results against this bot ('win' = you won), for lines about streaks and rematches.
+  hist() { return (pls.get('talk-hist', {})[gh.bot.id]) || []; },
+  record(result) { const h = pls.get('talk-hist', {}); h[gh.bot.id] = (h[gh.bot.id] || []).concat([{ r: result, t: Date.now() }]).slice(-30); pls.set('talk-hist', h); },
+  // Say a line: at most every other move and about 8 a game (the start, the end and a few big moments always speak).
+  say(kind, ctx = {}, force = false, pool = null) {
+    if (!this.on || !gh.bot) return;
+    if (!force && (this.said >= 8 || gh.plies - this.lastPly < 2)) return;
+    const p = pool || this.pool(kind); if (!p.length) return;
+    const line = this.fill(this.pick(kind, p), ctx);
+    this.said++; this.lastPly = gh.plies;
+    const b = $('gh-talk'); b.textContent = line; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+    clearTimeout(this.timer); this.timer = setTimeout(() => b.classList.remove('show'), Math.max(3500, line.length * 70));
+  },
+  hide() { clearTimeout(this.timer); const b = $('gh-talk'); if (b) b.classList.remove('show'); },
+  reset() { this.said = 0; this.lastPly = -9; this.low = 50; this.humbled = false; this.gloated = false; this.wp = null; this.clockSaid = false; this.hide(); },
+  // The opening line: sometimes about your history with this bot, otherwise one of its own.
+  start() {
+    this.reset(); if (!gh.bot) return;
+    const h = this.hist(), today = h.filter(g => Date.now() - g.t < 864e5).length, last = h[h.length - 1];
+    let run = 0; for (let i = h.length - 1; i >= 0 && last && h[i].r === last.r; i--) run++;
+    const opts = [];
+    if (today >= 2) opts.push(['rematch', { k: today + 1 }]);
+    if (last && last.r === 'loss' && run >= 2) opts.push(['streakBot', { k: run }]);
+    if (last && last.r === 'win' && run >= 2) opts.push(['streakYou', { k: run }]);
+    if (last && last.r === 'win' && run === 1) opts.push(['revenge', {}]);
+    const c = opts.length && Math.random() < .6 ? this.rand(opts) : null;
+    setTimeout(() => c ? this.say(c[0], c[1], true, TALK_ALL[c[0]]) : this.say('start', {}, true), 600);
+  },
+  // Your clock running low (once a game, in games of a minute or more).
+  clock(left) { if (!this.clockSaid && gh.useClock && left > 0 && left < 10 && pl.base >= 60) { this.clockSaid = true; this.say('lowtime', {}, true); } },
+  // After each move: did the bot just win material, and how is it going for you (a quick engine look)?
+  async moved(mv) {
+    if (!this.on || !gh.bot || !gh.on || !st.engI) return;
+    const mine = mv.color === gh.me;
+    if (!mine && mv.captured && 'nbrq'.includes(mv.captured)) {
+      const prev = gh.mvs[gh.mvs.length - 2], V = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+      const trade = prev && prev.captured && V[prev.captured] >= V[mv.captured];
+      if (!trade && !this.humbled) this.say('grab', { p: PIECE_NAME[mv.captured] });
+    }
+    const fen = gh.chess.fen();
+    let e; try { e = await st.engI.analyse(fen, 8); } catch (x) { return; }
+    if (!gh.on) return;
+    const you = fen.split(' ')[1] === gh.me ? C.winPct(e) : 100 - C.winPct(e);
+    const before = this.wp; this.wp = you; this.low = Math.min(this.low, you);
+    if (mine && before != null && before - you >= 20) { this.humbled = false; this.say('blunder'); }
+    else if (!this.gloated && you <= 12 && gh.plies > 12) { this.gloated = true; this.say('gloat'); }
+    if (!this.humbled && this.low <= 30 && you >= 55) { this.humbled = true; this.say('humbled', {}, true); }
+    if (this.humbled && you <= 25) { this.humbled = false; this.low = you; }
+  },
+  // result is yours ('win' = you won), so the bot says the opposite.
+  end(result) {
+    if (!gh.bot) return;
+    this.record(result);
+    this.say(result === 'win' ? 'lose' : result === 'loss' ? 'win' : 'draw', {}, true);
+  },
+  // The speech-bubble button beside the board and the Settings switch show the same state.
+  sync() {
+    const on = this.on, b = $('gh-talkbtn');
+    if (b) { b.classList.toggle('off', !on); b.setAttribute('aria-pressed', String(!on)); b.title = on ? 'Mute the bot\'s comments' : 'Let the bot talk'; b.setAttribute('aria-label', b.title); b.innerHTML = TALK_ICON(on); }
+    const s = $('s-talk'); if (s) s.checked = on;
+  },
+};
 
 /* ---------- History ---------- */
 const hv = {
@@ -2760,6 +2956,8 @@ function initImprove() {
 // One entry per change. rel: the update it shipped in (newer updates sort later as text). imp: how big it is
 // (the biggest show first). s: one short line. go: where tapping it takes you (a tab, then an element to show).
 const NEWS = [
+  { rel: '2026-12-07', imp: 9, ic: 'talk', t: 'Bots talk trash', s: 'They roast your blunders. Mute them by the board.', go: ['play'] },
+  { rel: '2026-12-07', imp: 5, ic: 'sound', t: 'Sound styles', s: 'Pick Soft, Wood or Click in Settings.', go: ['settings', 's-sndstyle'] },
   { rel: '2026-12-06b', imp: 8, ic: 'fit', t: 'Board fits your window', s: 'No more zooming in half-screen windows.', go: ['play'] },
   { rel: '2026-12-06b', imp: 6, ic: 'arrow', t: 'New arrows', s: 'Bent knight arrows, 3 colours in Settings.', go: ['settings', 'look-arrows'] },
   { rel: '2026-12-06b', imp: 4, ic: 'sound', t: 'Volume by the board', s: 'Mute or adjust right beside the board.', go: ['play'] },
@@ -2779,6 +2977,7 @@ const NEWS_IC = {
   slide: '<path d="M4 12h12M12 7l5 5-5 5"/><path d="M4 7v10" opacity=".5"/>',
   sound: '<path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>',
   arrow: '<path d="M5 19V9h9"/><path d="M11 5l4 4-4 4"/>',
+  talk: '<path d="M4 5h16v11H9l-4 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
   fit: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9l-2 3 2 3M16 9l2 3-2 3"/>',
   follow: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
   train: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>',
@@ -2962,6 +3161,11 @@ function initSettings() {
   $('s-snd').onchange = () => { snd.setOn($('s-snd').checked); if ($('s-snd').checked) snd.play('move'); };
   $('s-sndtest').onclick = () => { snd.play('move'); setTimeout(() => snd.play('capture'), 350); setTimeout(() => snd.play('check'), 700); };
   document.querySelectorAll('[data-sndctl]').forEach(wireSndCtl); snd.sync();
+  const paintStyle = () => { $('s-sndstyle').innerHTML = Object.entries(SND_STYLES).map(([k, n]) => `<button type="button" data-style="${k}" class="${snd.style === k ? 'on' : ''}" role="radio" aria-checked="${snd.style === k}">${n}</button>`).join(''); };
+  $('s-sndstyle').onclick = e => { const b = e.target.closest('[data-style]'); if (!b) return; snd.setStyle(b.dataset.style); paintStyle(); snd.init(); setTimeout(() => snd.play('move'), 120); setTimeout(() => snd.play('capture'), 520); };
+  paintStyle();
+  $('s-talk').onchange = () => talk.setOn($('s-talk').checked);
+  $('gh-talkbtn').onclick = () => talk.setOn(!talk.on); talk.sync();
   $('look-pieces').onclick = e => { const b = e.target.closest('[data-pieces]'); if (b) { look.set({ pieces: b.dataset.pieces }); renderLook(); } };
   $('look-arrows').onclick = e => { const b = e.target.closest('[data-arrows]'); if (b) { look.set({ arrows: b.dataset.arrows }); renderLook(); for (const st2 of stages) st2.board.render(); } };
   $('look-board').onclick = e => { const b = e.target.closest('[data-board]'); if (b) { look.set({ board: b.dataset.board }); renderLook(); } };
@@ -3081,7 +3285,7 @@ async function migrate() {
 
 /* ---------- boot ---------- */
 async function boot() {
-  window.kish = { st, ds, pz, dr, fol, gh, mai, snd, news };   // handle for the browser console and tests
+  window.kish = { st, ds, pz, dr, fol, gh, mai, snd, news, talk };   // handle for the browser console and tests
   initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); initStats(); initImprove(); initSettings(); su.init(); news.init();
   await idb.open();
   await migrate();

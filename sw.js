@@ -1,6 +1,6 @@
 // Kish service worker: keeps the app's files on the device so it opens offline.
 // VERSION changes on every build, which is how a new version gets noticed.
-const VERSION = 'bf80dffbd64a';
+const VERSION = '6412c4a4665d';
 const CACHE = 'bp-' + VERSION;
 const FONT_CACHE = 'bp-fonts';
 // The human-style bots (Maia-3, ~27 MB) live in their own cache so app updates don't download them again.
@@ -10,8 +10,7 @@ const CORE = [
   './', './index.html', './app.js', './core.js', './sync.js', './chess.js', './pieces.js', './recog.js', './recog-templates.js', './openings.js',
   './fonts/nunito-latin.woff2', './fonts/nunito-latin-ext.woff2',
   './stockfish-19-lite-single.js', './stockfish-19-lite-single.wasm',
-  './sounds/move.mp3', './sounds/move-opp.mp3', './sounds/capture.mp3', './sounds/castle.mp3', './sounds/check.mp3', './sounds/promote.mp3',
-  './sounds/premove.mp3', './sounds/illegal.mp3', './sounds/start.mp3', './sounds/end.mp3', './sounds/lowtime.mp3',
+  './sounds/wood/move.mp3', './sounds/wood/move-opp.mp3', './sounds/wood/capture.mp3', './sounds/wood/castle.mp3', './sounds/wood/check.mp3', './sounds/wood/promote.mp3', './sounds/wood/premove.mp3', './sounds/wood/illegal.mp3', './sounds/wood/start.mp3', './sounds/wood/end.mp3', './sounds/wood/lowtime.mp3', './sounds/soft/move.mp3', './sounds/soft/move-opp.mp3', './sounds/soft/capture.mp3', './sounds/soft/castle.mp3', './sounds/soft/check.mp3', './sounds/soft/promote.mp3', './sounds/soft/premove.mp3', './sounds/soft/illegal.mp3', './sounds/soft/start.mp3', './sounds/soft/end.mp3', './sounds/soft/lowtime.mp3', './sounds/click/move.mp3', './sounds/click/move-opp.mp3', './sounds/click/capture.mp3', './sounds/click/castle.mp3', './sounds/click/check.mp3', './sounds/click/promote.mp3', './sounds/click/premove.mp3', './sounds/click/illegal.mp3', './sounds/click/start.mp3', './sounds/click/end.mp3', './sounds/click/lowtime.mp3', 
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
 ];
 const LAZY = ['./stockfish-19-asm.js'];   // slow fallback engine: cached the first time it is used

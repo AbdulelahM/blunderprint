@@ -1381,8 +1381,16 @@ function trainHome() {
     ? `<li><span class="rk">${i + 1}</span><div><b>The clock</b><span>${w.behind > 4 ? `${Math.round(w.behind)}s behind your opponents by move ${w.mv}` : 'Losing games on time'}. A good move now beats the best move with ten seconds left.</span><a href="#train" data-go="dr">Train speed in Rush</a></div></li>`
     : `<li><span class="rk">${i + 1}</span><div><b>${esc(themeName(w.key))}</b><span>${Math.round(100 * w.score)}% of your mistakes. ${esc(CAT_HELP[w.key].rule)}</span>
         <a href="#train" data-theme="${w.key}">Make it today's theme</a>${CAT_HELP[w.key].links.slice(0, 1).map(([t, u]) => ` · <a href="${LI}${u}" target="_blank" rel="noopener">${esc(t)} on Lichess</a>`).join('')}</div></li>`).join('');
+  // The first position still to solve, shown on the session card on wider screens.
+  const nextKey = (d.queue && d.queue.find(k => !(d.st[k] === 'ok' || d.st[k] === 'fixed'))) || d.keys[0], nextRec = nextKey ? ds.recOf(nextKey) : null;
+  const nextFen = nextRec ? nextRec.fen : null, nextSide = nextFen ? (nextFen.split(' ')[1] === 'w' ? 'White' : 'Black') : '';
+  const wk = W.map((w, i) => w.kind === 'clock'
+    ? `<li><span class="rk">${i + 1}</span><div class="wb"><div class="wt"><b>The clock</b><em>${w.behind > 4 ? Math.round(w.behind) + 's behind' : 'time losses'}</em></div><span>A good move now beats the best move with ten seconds left.</span><a href="#train" data-go="dr">Train speed in Rush</a></div></li>`
+    : `<li class="${w.key === d.cat ? 'cur' : ''}"><span class="rk">${i + 1}</span><div class="wb"><div class="wt"><b>${esc(themeName(w.key))}</b><em>${Math.round(100 * w.score)}%</em></div><i class="wbar"><i style="width:${Math.round(100 * w.score)}%"></i></i><span>${esc(CAT_HELP[w.key].rule)}</span>${w.key === d.cat ? '<small>Today\'s theme</small>' : `<a href="#train" data-theme="${w.key}">Make it today's theme</a>`}</div></li>`).join('');
   const html = `
-    <div class="card hero">
+    <div class="card hero${nextFen ? ' hasbd' : ''}">
+      ${nextFen ? `<div class="hbd"><div class="hboard" data-fen="${esc(nextFen)}"></div><span>${d.done ? 'Today\'s first position' : `Up next · ${nextSide} to move`}</span></div>` : ''}
+      <div class="hmain">
       <div class="row"><span class="chip">Today's session</span><span class="grow"></span>
         <label class="lnk">Change theme<select id="ds-theme-pick" aria-label="Change today's theme">${opts}</select></label></div>
       <div class="theme">${esc(themeName(d.cat))}</div>
@@ -1390,22 +1398,28 @@ function trainHome() {
       <div class="dots">${ds.dots(d)}</div>
       ${btn}
       <div class="tip"><b>Tip:</b> ${esc(CAT_HELP[d.cat]?.rule || '')}</div>
+      </div>
     </div>
+    <div class="trcol">
     <div class="stats3">
       <div class="st"><b>${FLAME}${streak}</b><span>day streak</span></div>
       <div class="st"><b class="${d.done ? '' : 'dimv'}">${d.done ? `${first}/${d.keys.length}` : '–'}</b><span>today's score</span></div>
       <div class="st"><b class="sm">${tr.pts.length >= 2 ? spark(tr.pts, 70, 26) : '<span class="dimv">–</span>'}</b><span>${tr.change != null ? `${tr.change > 0 ? '+' : ''}${tr.change}% this week` : 'weekly trend'}</span></div>
     </div>
     <div class="two">
-      <button class="btn mid${d.done ? '' : ' locked'}" type="button" id="tr-rush">${BOLT}<b>Rush</b><span>${d.done ? `Best ${pls.get('rushbest', 0) || '–'}` : `${LOCK}after today's ${d.keys.length}`}</span></button>
-      <button class="btn mid" type="button" id="tr-all"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><b>All mistakes</b><span>${tot} positions</span></button>
+      <button class="btn mid${d.done ? '' : ' locked'}" type="button" id="tr-rush">${BOLT}<b>Rush</b><em class="dsc">As many of your mistakes as you can solve in 3 minutes</em><span>${d.done ? `Best ${pls.get('rushbest', 0) || '–'}` : `${LOCK}after today's ${d.keys.length}`}</span></button>
+      <button class="btn mid" type="button" id="tr-all"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><b>All mistakes</b><em class="dsc">Every position you got wrong, filtered by theme</em><span>${tot} positions</span></button>
     </div>
     <p class="locknote" id="tr-locknote" hidden>Rush unlocks after today's ${d.keys.length}. <a href="#train" data-go="dr">Play anyway</a></p>
+    </div>
+    ${wk ? `<section class="card trweak"><h3>Your weaknesses, ranked</h3><ol>${wk}</ol></section>` : ''}
     ${why ? `<details class="why"><summary><span>Why this theme?</span><span class="lnk">Your weaknesses, ranked</span></summary><ol>${why}</ol></details>` : ''}`;
   // Analysis keeps calling this while games are read: redraw only when something changed, and keep what was open.
   if (html === el._html) return;
   const keep = { why: el.querySelector('details.why')?.open, lock: el.querySelector('#tr-locknote') && !el.querySelector('#tr-locknote').hidden };
   el.innerHTML = el._html = html;
+  const hb = el.querySelector('.hboard');
+  if (hb) { const fen = hb.dataset.fen; new Board(hb).set(fen, { orient: fen.split(' ')[1], movable: false }); }
   if (keep.why && el.querySelector('details.why')) el.querySelector('details.why').open = true;
   if (keep.lock && !d.done) $('tr-locknote').hidden = false;
 }
@@ -3144,6 +3158,8 @@ const NEWS = [
   { rel: '2026-12-08', imp: 8, ic: 'back', t: 'Look back mid-game', s: 'Arrows or tap a move to see earlier positions.', go: ['play'] },
   { rel: '2026-12-08', imp: 7, ic: 'save', t: 'Save bot games', s: 'Keep a game, then review it in History > Bot games.', go: ['history'] },
   { rel: '2026-12-08', imp: 4, ic: 'scale', t: 'Material in Analyse', s: 'Captured pieces and the +score by the board.', go: ['analyse'] },
+  { rel: '2026-12-08c', imp: 6, ic: 'train', t: 'New Train layout', s: 'Your next position and ranked weaknesses, side by side.', go: ['train'] },
+  { rel: '2026-12-08c', imp: 3, ic: 'fit', t: 'Analyse panel fits', s: 'No more spill-over in half-screen windows.', go: ['analyse'] },
   { rel: '2026-12-08b', imp: 2, ic: 'clock', t: 'Quicker updates', s: 'An open app spots new versions within minutes.', go: ['train'] },
   { rel: '2026-12-08', imp: 3, ic: 'fit', t: 'Analyse on big screens', s: 'The engine and moves stay beside the board.', go: ['analyse'] },
   { rel: '2026-12-07', imp: 9, ic: 'talk', t: 'Bots talk trash', s: 'They roast your blunders. Mute them by the board.', go: ['play'] },
@@ -3424,7 +3440,8 @@ function fitBoards() {
     let size, stack;
     if (narrow) { size = Math.min(cw, byHeight); stack = true; }
     else {
-      const beside = Math.min(byHeight, cw - SIDE_MIN - GAP), under = Math.min(byHeight, cw);
+      const sideMin = tr.closest('#an-main') ? 330 : SIDE_MIN;   // Analyse's panel needs room for engine lines and moves
+      const beside = Math.min(byHeight, cw - sideMin - GAP), under = Math.min(byHeight, cw);
       // Keep the side panel beside the board unless that squeezes the board below ~440px.
       stack = beside < 440 && under - beside > 80; size = stack ? under : beside;
     }

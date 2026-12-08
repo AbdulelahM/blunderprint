@@ -378,6 +378,16 @@ dl.info .hide { color: var(--dim); font-weight: 700; font-style: italic; }
   .ghelo input { width: 110px; }
 }
 
+/* phone summary of the game settings (hidden on wider screens, where the options are always shown) */
+.plsum { display: none; }
+@media (max-width: 760px) {
+  .plsum { display: inline-flex; align-items: center; gap: 8px; flex: 1.3 1 0; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--edge, #4a4845); border-radius: 10px; background: var(--raise); color: #e9e6df; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+  .plsum svg { width: 16px; height: 16px; flex: none; color: var(--dim); }
+  .plsum span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  .plsum i { font-style: normal; color: var(--dim); transition: transform .15s; }
+  .plbar .btn.big { height: 44px; }
+}
+
 /* time control picker */
 .tcA { flex-basis: 100%; order: 6; display: flex; gap: 18px; flex-wrap: wrap; }
 #pl-bot-opts, #pl-gh-opts { flex-basis: 100%; order: 7; }
@@ -441,7 +451,20 @@ dl.info .hide { color: var(--dim); font-weight: 700; font-style: italic; }
 @media (max-width: 760px) {
   .tcA { gap: 8px; } .tg { grid-template-columns: 62px 1fr; align-items: center; }
   .tcb { padding: 5px 8px; gap: 4px; } .tcb b { font-size: 14px; } .tcb span { font-size: 12px; } .tcb .dl { width: 14px; height: 14px; }
-  #pl-pick { padding-bottom: 330px; }
+  #pl-pick { padding-bottom: 150px; }
+  .plbar .vs { order: 0; }
+  .plbar .tcA { order: 2; } #pl-bot-opts, #pl-gh-opts { order: 3; }
+  .plbar .plsum { order: 8; } .plbar #pl-go { order: 9; }
+  .plbar:not(.open) .tcA, .plbar:not(.open) .plopts { display: none; }
+  /* four time controls in one even row; the buttons say what they are, so no group labels */
+  .plbar .tcA { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: 100%; }
+  .plbar .tg, .plbar .tgc { display: contents; } .plbar .tgl { display: none; }
+  .plbar .tcb { justify-content: center; padding: 8px 4px; }
+  .plbar .chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: 100%; }
+  .plbar .chips button { text-align: center; }
+  #pl-bot-opts { width: 100%; }
+  .plbar.open .plsum i { transform: rotate(180deg); }
+  .plbar .btn.big { width: auto; flex: 1 1 0; }
   .plbar .chips button { padding: 4px 10px; font-size: 13px; }
   .caps .cg svg { width: 18px; height: 18px; margin-right: -9px; }
   .rtimer .t, .rtimer .sc b { font-size: 32px; }
@@ -944,6 +967,7 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
       <div class="bots" id="pl-bots"></div>
       <div class="plbar" id="pl-bar">
         <span class="vs" id="pl-vs"></span>
+        <button type="button" class="plsum" id="pl-sum" aria-expanded="false" aria-controls="pl-tc"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span></span><i aria-hidden="true">▾</i></button>
         <div class="plopts" id="pl-bot-opts">
           <div class="chips" id="pl-col" aria-label="Your colour"><button type="button" data-v="r">Random colour</button><button type="button" data-v="w">White</button><button type="button" data-v="b">Black</button></div>
         </div>

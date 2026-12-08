@@ -336,9 +336,8 @@ export const SEVERITY = { blunder: 15, mistake: 10, inaccuracy: 5 };
 
 /* ---------- Move labels (Brilliant … Blunder) for every move of an analysed game ----------
    Drops are in win-chance points for the side that moved (same scale as SEVERITY).
-   brilliant: the best move (or within 2 points) that gives up material for good — after the
-              engine's reply and the next two moves you are still down 2+ points — while not
-              already winning easily (below 90%) and still fine after it (45%+).
+   brilliant: the engine's best move that gives up a piece and wins with it: a forced mate, or coming out of the
+              engine's line clearly ahead (winning the queen, say). See isBrilliant.
    great:     the best move right after the opponent's mistake or blunder (you punished it).
    miss:      right after the opponent's mistake or blunder, you threw the gain away and ended back near where you
               were before it (if you ended clearly worse, it is a mistake or blunder instead).
@@ -349,17 +348,30 @@ export const LABELS = {
   inaccuracy: { name: 'Inaccuracy', sym: '?!' }, mistake: { name: 'Mistake', sym: '?' }, miss: { name: 'Miss', sym: '✕' }, blunder: { name: 'Blunder', sym: '??' },
 };
 export const LABEL_ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
-function sideMaterial(fen, col) {
+function sideMaterial(fen, col, piecesOnly = false) {
   let s = 0;
-  for (const ch of fen.split(' ')[0]) { const v = VAL[ch.toLowerCase()]; if (!v) continue; s += (ch === ch.toUpperCase()) === (col === 'w') ? v : -v; }
+  for (const ch of fen.split(' ')[0]) { const t = ch.toLowerCase(), v = VAL[t]; if (!v || (piecesOnly && t === 'p')) continue; s += (ch === ch.toUpperCase()) === (col === 'w') ? v : -v; }
   return s;
 }
-function isSacrifice(fen, uci, reply) {
-  const col = fen.split(' ')[1], c = new Chess(fen), before = sideMaterial(fen, col);
-  try { c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); } catch { return false; }
-  // walk the engine's best reply line three moves deep (their reply, your answer, their next)
-  for (const u of (reply || []).slice(0, 3)) { try { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' }); } catch { break; } }
-  return sideMaterial(c.fen(), col) <= before - 2;
+// Brilliant, the way players mean it: you give up a piece and it wins: a forced mate, or you come out of the
+// engine's line clearly ahead (winning the queen, say).
+//  - sacrifice: after their reply and your next move you are still down 2+ points, a piece among them (a plain
+//    trade like 10.Nc3 Nxc3 bxc3 is even again by then, so it doesn't count; pawns alone don't count either)
+//  - it pays off: the engine now sees a forced mate for you, or by the end of its line you are 2+ points up on
+//    where you started and clearly winning (75%+)
+function isBrilliant(fen, uci, line, after, wpB, wpA) {
+  const col = fen.split(' ')[1], c = new Chess(fen), mat0 = sideMaterial(fen, col), pc0 = sideMaterial(fen, col, true);
+  const play = u => { try { return c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || 'q' }); } catch { return null; } };
+  if (!play(uci)) return false;
+  line = line || [];
+  for (const u of line.slice(0, 2)) if (!play(u)) return false;
+  const f = c.fen();
+  if (!(sideMaterial(f, col) <= mat0 - 2 && sideMaterial(f, col, true) <= pc0 - 2)) return false;
+  const mates = after.mate != null && after.mate < 0;   // `after` is from the opponent's side: negative mate = they get mated
+  if (mates) return true;
+  if (wpB >= 90 || wpA < 75) return false;
+  for (const u of line.slice(2, 16)) if (!play(u)) break;
+  return sideMaterial(c.fen(), col) >= mat0 + 2;
 }
 export function labelMoves(g, evals, inBook = () => false) {
   const out = [], n = Math.min(g.moves.length, evals ? evals.length - 1 : 0);
@@ -377,7 +389,7 @@ export function labelMoves(g, evals, inBook = () => false) {
     else if (drop >= SEVERITY.blunder) k = 'blunder';
     else if (drop >= SEVERITY.mistake) k = 'mistake';
     else if (drop >= SEVERITY.inaccuracy) k = 'inaccuracy';
-    else if (drop < 2 && wpB < 90 && wpA >= 45 && isSacrifice(g.fens[i], m.uci, after.pv)) k = 'brilliant';
+    else if (isBest && isBrilliant(g.fens[i], m.uci, before.pv && before.pv[0] === m.uci ? before.pv.slice(1) : after.pv, after, wpB, wpA)) k = 'brilliant';
     else if (isBest && prevDrop >= SEVERITY.mistake) k = 'great';
     else if (isBest) k = 'best';
     else k = drop < 2 ? 'excellent' : 'good';

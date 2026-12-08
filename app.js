@@ -1493,14 +1493,16 @@ const LAUREL = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stro
 const GHOST_SVG = '<svg class="pc2" viewBox="0 0 24 24" style="filter:none"><path d="M6 21V11a6 6 0 1 1 12 0v10l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5z" fill="#ecedd1" stroke="#302e2b" stroke-width="1.2"/><circle cx="10" cy="11.5" r="1.1" fill="#302e2b"/><circle cx="14" cy="11.5" r="1.1" fill="#302e2b"/></svg>';
 const botRecs = () => pls.get('bots10', {});   // v10 bots start with fresh records
 // Time controls up to 10 minutes, as [minutes, seconds added per move].
-const TC_GROUPS = [['Bullet', [[1, 0], [1, 1], [2, 1]]], ['Blitz', [[3, 0], [3, 2], [5, 0], [5, 3]]], ['Rapid', [[10, 0], [10, 5]]]];
+// Bullet was too fast to enjoy against the bots, so it's blitz, rapid or no clock.
+const TC_GROUPS = [['Blitz', [[3, 0], [5, 0]]], ['Rapid', [[10, 0]]]];
+const TC_KEYS = ['3+0', '5+0', '10+0', '0'];
 // A small clock face: the filled part is the minutes out of 10.
 function tcDial(min) {
   const f = min / 10, a = 2 * Math.PI * f - Math.PI / 2, x = (8 + 6 * Math.cos(a)).toFixed(2), y = (8 + 6 * Math.sin(a)).toFixed(2);
   const fill = f >= 1 ? '<circle cx="8" cy="8" r="6" fill="currentColor"/>' : `<path d="M8 8 L8 2 A6 6 0 ${f > .5 ? 1 : 0} 1 ${x} ${y} Z" fill="currentColor"/>`;
   return `<svg class="dl" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".45"/>${fill}</svg>`;
 }
-const tcLabel = tc => tc === '0' ? 'No clock' : tc.replace('+', ' + ');
+const tcLabel = tc => tc === '0' ? 'No clock' : tc.endsWith('+0') ? tc.split('+')[0] + ' min' : tc.replace('+', ' + ');
 const PVAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 // What each side has taken, worked out from the pieces left on the board.
 function capsHtml(chess, taker) {
@@ -1514,10 +1516,14 @@ function capsHtml(chess, taker) {
 }
 
 const pl = {
-  sel: 'adli', tc: '3+2', col: 'r', leaveArmed: false,
+  sel: 'adli', tc: '3+0', col: 'r', leaveArmed: false,
   init() {
     $('pl-bots').onclick = e => { const b = e.target.closest('[data-bot]'); if (b) this.pick(b.dataset.bot); };
     $('pl-tc').onclick = e => { const b = e.target.closest('[data-tc]'); if (b) { this.tc = b.dataset.tc; pls.set('pltc2', this.tc); this.bar(); } };
+    // Phones: the bar stays small (opponent, a summary of your settings, Play). Tap the summary to change them;
+    // tap anywhere outside the bar to tuck them away again.
+    $('pl-sum').onclick = () => this.openOpts(!$('pl-bar').classList.contains('open'));
+    document.addEventListener('pointerdown', e => { if ($('pl-bar').classList.contains('open') && !$('pl-bar').contains(e.target)) this.openOpts(false); });
     $('pl-col').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { this.col = b.dataset.v; pls.set('plcol', this.col); this.bar(); } };
     $('pl-go').onclick = () => gh.start();
     $('gh-back').onclick = () => this.back();
@@ -1525,14 +1531,15 @@ const pl = {
   load() {
     this.sel = pls.get('plbot', 'rabrab'); if (this.sel !== 'ghost' && !BOTS.some(b => b.id === this.sel)) this.sel = 'rabrab'; this.col = pls.get('plcol', 'r');
     const old = pls.get('pltc', null);   // v6 kept seconds only
-    this.tc = pls.get('pltc2', old == null ? '3+2' : old ? `${old / 60}+0` : '0');
+    this.tc = pls.get('pltc2', old == null ? '3+0' : old ? `${old / 60}+0` : '0');
+    if (!TC_KEYS.includes(this.tc)) { const m = +this.tc.split('+')[0]; this.tc = m <= 3 ? '3+0' : m <= 5 ? '5+0' : '10+0'; }
     this.render();
   },
   get base() { return this.tc === '0' ? 0 : +this.tc.split('+')[0] * 60; },
   get inc() { return this.tc === '0' ? 0 : +this.tc.split('+')[1]; },
   tcHtml() {
     const b = (key, inner) => `<button type="button" class="tcb${this.tc === key ? ' on' : ''}" data-tc="${key}" aria-pressed="${this.tc === key}">${inner}</button>`;
-    return TC_GROUPS.map(([name, list]) => `<div class="tg"><span class="tgl">${name}</span><div class="tgc">` + list.map(([m, i]) => b(`${m}+${i}`, `${tcDial(m)}<b>${m}</b><span>+${i}</span>`)).join('') + '</div></div>').join('')
+    return TC_GROUPS.map(([name, list]) => `<div class="tg"><span class="tgl">${name}</span><div class="tgc">` + list.map(([m, i]) => b(`${m}+${i}`, `${tcDial(m)}<b>${m}</b><span>${i ? '+' + i : 'min'}</span>`)).join('') + '</div></div>').join('')
       + `<div class="tg"><span class="tgl">Relaxed</span><div class="tgc">${b('0', '<svg class="dl" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8c1.5-2.5 3.5-2.5 5 0s3.5 2.5 5 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><b>No</b><span>clock</span>')}</div></div>`;
   },
   cur() { return BOTS.find(b => b.id === this.sel) || null; },
@@ -1565,7 +1572,9 @@ const pl = {
     $('pl-vs').innerHTML = isG ? 'vs The Ghost' : `vs ${esc(b.name)} <b>${botElo(b)}</b>`;
     $('pl-bot-opts').hidden = isG; $('pl-gh-opts').hidden = !isG;
     document.querySelectorAll('#pl-col button').forEach(x => x.classList.toggle('on', x.dataset.v === this.col));
+    $('pl-sum').querySelector('span').textContent = isG ? tcLabel(this.tc) : `${tcLabel(this.tc)} · ${{ r: 'Random', w: 'White', b: 'Black' }[this.col]}`;
   },
+  openOpts(on) { $('pl-bar').classList.toggle('open', on); $('pl-sum').setAttribute('aria-expanded', on); },
   showGame(on) { $('pl-pick').hidden = on; $('pl-game').hidden = !on; this.leaveArmed = false; $('gh-back').textContent = '‹ Opponents'; if (on) window.scrollTo(0, 0); },
   back() {
     if (gh.on) {
@@ -3153,29 +3162,25 @@ function initImprove() {
 // go: where "Show me" takes you (a tab, optionally a element to scroll to).
 // One entry per change. rel: the update it shipped in (newer updates sort later as text). imp: how big it is
 // (the biggest show first). s: one short line. go: where tapping it takes you (a tab, then an element to show).
+// Only significant, user-facing changes go here (new features or changes people will notice). Fixes and small
+// polish don't get an entry.
 const NEWS = [
+  { rel: '2026-12-08d', imp: 6, ic: 'label', t: 'Brilliant means brilliant', s: 'Only for a piece sacrifice that wins the queen or mates.', go: ['history'] },
   { rel: '2026-12-08', imp: 9, ic: 'book', t: 'Openings, up close', s: 'Tap an opening for your usual line, your slips and your games.', go: ['stats', 'sec-openings'] },
   { rel: '2026-12-08', imp: 8, ic: 'back', t: 'Look back mid-game', s: 'Arrows or tap a move to see earlier positions.', go: ['play'] },
   { rel: '2026-12-08', imp: 7, ic: 'save', t: 'Save bot games', s: 'Keep a game, then review it in History > Bot games.', go: ['history'] },
-  { rel: '2026-12-08', imp: 4, ic: 'scale', t: 'Material in Analyse', s: 'Captured pieces and the +score by the board.', go: ['analyse'] },
   { rel: '2026-12-08c', imp: 6, ic: 'train', t: 'New Train layout', s: 'Your next position and ranked weaknesses, side by side.', go: ['train'] },
-  { rel: '2026-12-08c', imp: 3, ic: 'fit', t: 'Analyse panel fits', s: 'No more spill-over in half-screen windows.', go: ['analyse'] },
-  { rel: '2026-12-08b', imp: 2, ic: 'clock', t: 'Quicker updates', s: 'An open app spots new versions within minutes.', go: ['train'] },
-  { rel: '2026-12-08', imp: 3, ic: 'fit', t: 'Analyse on big screens', s: 'The engine and moves stay beside the board.', go: ['analyse'] },
   { rel: '2026-12-07', imp: 9, ic: 'talk', t: 'Bots talk trash', s: 'They roast your blunders. Mute them by the board.', go: ['play'] },
   { rel: '2026-12-07', imp: 5, ic: 'sound', t: 'Sound styles', s: 'Pick Soft, Wood or Click in Settings.', go: ['settings', 's-sndstyle'] },
   { rel: '2026-12-06b', imp: 8, ic: 'fit', t: 'Board fits your window', s: 'No more zooming in half-screen windows.', go: ['play'] },
   { rel: '2026-12-06b', imp: 6, ic: 'arrow', t: 'New arrows', s: 'Bent knight arrows, 3 colours in Settings.', go: ['settings', 'look-arrows'] },
-  { rel: '2026-12-06b', imp: 4, ic: 'sound', t: 'Volume by the board', s: 'Mute or adjust right beside the board.', go: ['play'] },
   { rel: '2026-12-06', imp: 10, ic: 'bot', t: 'Bots that play like people', s: 'Human-style bots from 700 to a 2700 boss.', go: ['play'] },
   { rel: '2026-12-06', imp: 7, ic: 'slide', t: 'Smoother games', s: 'Pieces slide, and held pieces stay put.', go: ['play'] },
   { rel: '2026-12-06', imp: 7, ic: 'sound', t: 'Move sounds', s: 'Moves, captures, checks and more.', go: ['settings', 's-snd'] },
-  { rel: '2026-12-06', imp: 3, ic: 'clock', t: 'Premove warning', s: 'Your clock pulses when premoves won’t fit.', go: ['play'] },
   { rel: '2026-12-04', imp: 9, ic: 'follow', t: 'Follow Magnus', s: 'See what Magnus plays in any position.', go: ['analyse', 'an-fol'] },
   { rel: '2026-12-04', imp: 8, ic: 'train', t: "Today's 5", s: 'Five of your own mistakes, every day.', go: ['train'] },
   { rel: '2026-12-04', imp: 5, ic: 'rush', t: 'Easier Rush start', s: 'Warm-up positions with a theme hint.', go: ['train'] },
   { rel: '2026-11-30', imp: 6, ic: 'label', t: 'Move labels', s: 'Brilliant to Blunder on every move.', go: ['history'] },
-  { rel: '2026-11-30', imp: 4, ic: 'book', t: 'Opening names', s: 'Named as you play in Analyse.', go: ['analyse'] },
 ];
 const NEWS_DAYS = 7;
 const NEWS_IC = {

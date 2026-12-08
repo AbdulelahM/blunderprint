@@ -465,6 +465,10 @@ class Stage {
     this.root.classList.toggle('quiet', q);
     this.root.classList.toggle('live', this.mode === 'live');
     const set = (a, dis) => { this.root.querySelector(`[data-a="${a}"]`).disabled = dis; };
+    // In a live game with liveNav, the arrows step through earlier positions of the game.
+    const ln = this.mode === 'live' && this.o.liveNav;
+    this.root.classList.toggle('livenav', !!ln);
+    if (ln) { const s = ln.state(); set('first', s.atStart); set('prev', s.atStart); set('next', s.atEnd); set('last', s.atEnd); return; }
     set('first', q || atStart); set('prev', q || atStart); set('next', q || atEnd); set('last', q || atEnd); set('hint', q);
     set('reset', q || (this.o.resetMode === 'branch' ? !this.vari.length : (!this.vari.length && this.idx === m.anchor && !this.arrow)));
     if (q) { this.label.textContent = ''; }
@@ -537,6 +541,7 @@ class Stage {
     if (this.o.onMove) this.o.onMove({ first, before, after: c.fen(), mv });
   }
   act(a) {
+    if (this.mode === 'live') { if (this.o.liveNav) this.o.liveNav.act(a); return; }
     if (a === 'hint') return this.hint();
     const n = this.main.fens.length;
     if (a === 'first') { this.vari = []; this.idx = 0; }
@@ -570,7 +575,7 @@ class Stage {
 document.addEventListener('keydown', e => {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-  const s = stages.find(s => s.root.offsetParent !== null && s.mode === 'explore' && !s.quiet);
+  const s = stages.find(s => s.root.offsetParent !== null && ((s.mode === 'explore' && !s.quiet) || (s.mode === 'live' && s.o.liveNav)));
   if (!s) return;
   e.preventDefault(); s.act(e.key === 'ArrowLeft' ? 'prev' : 'next');
 });
@@ -1559,22 +1564,34 @@ const pl = {
 
 const gh = {
   stage: null, chess: null, me: 'w', on: false, bot: null, pre: [], oppName: 'The ghost', clk: { w: 180, b: 180 }, inc: 0, useClock: true, turnStart: 0, timer: 0, elo: 1400, book: true, src: null, plies: 0,
-  thinking: false, gtok: 0, fens: [], mvs: [], undos: 0, offset: 0,
+  thinking: false, gtok: 0, fens: [], mvs: [], undos: 0, offset: 0, view: null,
   stop() {
-    clearInterval(this.timer); this.gtok++; this.on = false; this.chess = null;
+    clearInterval(this.timer); this.gtok++; this.on = false; this.chess = null; this.view = null; if ($('gh-view')) $('gh-view').hidden = true;
     if (!this.stage) return;
     this.stage.idle();
-    $('gh-resign').disabled = true; $('gh-undo').disabled = true; $('gh-start').hidden = true;
+    $('gh-resign').disabled = true; $('gh-undo').disabled = true; $('gh-start').hidden = true; $('gh-save').hidden = true;
     $('gh-moves').textContent = ''; $('gh-top-clk').textContent = '3:00'; $('gh-bot-clk').textContent = '3:00'; $('gh-top-caps').innerHTML = ''; $('gh-bot-caps').innerHTML = '';
     ['gh-top-clk', 'gh-bot-clk'].forEach(id => $(id).classList.remove('on', 'low'));
     this.fb('', '');
     pl.showGame(false);
   },
   init() {
-    this.stage = new Stage($('gh-stage'), { onLiveMove: m => this.userMove(m), resetLabel: 'Back to the end' });
+    // Stepping back during a game, like Chess.com: the arrows (or a tap on a move) show an earlier
+    // position on the main board; any new move snaps back to the live one.
+    const liveNav = {
+      state: () => ({ atStart: (this.view ?? this.fens.length - 1) <= 0, atEnd: this.view == null }),
+      act: a => { const n = this.fens.length - 1, cur = this.view ?? n; this.viewAt(a === 'first' ? 0 : a === 'prev' ? cur - 1 : a === 'next' ? cur + 1 : n); },
+    };
+    this.stage = new Stage($('gh-stage'), { onLiveMove: m => this.userMove(m), resetLabel: 'Back to the end', liveNav });
+    const vb = document.createElement('div'); vb.className = 'viewbar'; vb.id = 'gh-view'; vb.hidden = true;
+    vb.innerHTML = '<span></span><button type="button">Back to live</button>';
+    vb.querySelector('button').onclick = () => this.viewAt(1e9);
+    this.stage.root.querySelector('.stage-row').appendChild(vb);
+    $('gh-moves').onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; if (this.stage.mode === 'live') this.viewAt(+b.dataset.i); else if (this.stage.mode === 'explore') this.stage.goto(+b.dataset.i); };
     this.stage.board.onPremove = m => { if (this.on && this.chess.turn() !== this.me) { this.pre.push(m); snd.play('premove'); this.sync(); } };
     this.stage.board.onPremoveCancel = () => { this.pre = []; this.sync(); };
     $('gh-start').onclick = () => this.start();
+    $('gh-save').onclick = () => this.save();
     $('gh-resign').onclick = () => this.end('loss', 'You resigned.');
     $('gh-undo').onclick = () => this.takeback();
     $('gh-elo').oninput = e => { $('gh-elo-val').textContent = e.target.value; };
@@ -1603,8 +1620,8 @@ const gh = {
     } else { this.me = mode; this.book = !bot; }
     if (!bot) st.book = C.buildBook(st.games, st.user, st.evals);
     pl.showGame(true);
-    this.chess = new Chess(fen); this.on = true; this.thinking = false; this.fens = [fen]; this.mvs = [];
-    $('gh-resign').disabled = false; $('gh-start').hidden = true; $('gh-undo').hidden = !!bot;
+    this.chess = new Chess(fen); this.on = true; this.thinking = false; this.fens = [fen]; this.mvs = []; this.view = null;
+    $('gh-resign').disabled = false; $('gh-start').hidden = true; $('gh-save').hidden = true; $('gh-undo').hidden = !!bot;
     $('gh-top-name').textContent = bot ? `${bot.name} (${botElo(bot)})` : `Ghost (about ${this.elo})`; $('gh-bot-name').textContent = st.p ? st.p.name : 'You';
     $('gh-title').innerHTML = bot ? `<b>vs ${esc(bot.name)}</b><span>${tcLabel(pl.tc)} · you play ${this.me === 'w' ? 'White' : 'Black'} · no takebacks</span>` : `<b>vs The Ghost</b><span>About ${this.elo} · ${tcLabel(pl.tc)} · ${this.src ? 'from one of your blunders' : 'you play ' + (this.me === 'w' ? 'White' : 'Black')} · takebacks allowed</span>`;
     this.fb('', this.src ? `You played <strong>${esc(this.src.san)}</strong> here and it went wrong. Play it out better.` : 'Good luck.');
@@ -1658,8 +1675,9 @@ const gh = {
     }
   },
   moveText() {
-    $('gh-moves').textContent = this.mvs.map((m, i) => { const ply = this.offset + i; return (ply % 2 === 0 ? (Math.floor(ply / 2) + 1) + '. ' : (i === 0 ? (Math.floor(ply / 2) + 1) + '… ' : '')) + m.san; }).join(' ');
-    $('gh-moves').scrollTop = 1e6;
+    const cur = this.view ?? this.mvs.length, box = $('gh-moves');
+    box.innerHTML = this.mvs.map((m, i) => { const ply = this.offset + i; return (ply % 2 === 0 ? (Math.floor(ply / 2) + 1) + '. ' : (i === 0 ? (Math.floor(ply / 2) + 1) + '… ' : '')) + `<button type="button" data-i="${i + 1}"${this.on && this.view != null && cur === i + 1 ? ' class="on"' : ''}>${esc(m.san)}</button>`; }).join(' ');
+    if (this.view == null) box.scrollTop = 1e6;
     $('gh-undo').disabled = !this.on || !!this.bot || !this.mvs.some(m => m.color === this.me);
     $('gh-undo').textContent = this.undos ? `Take back (${this.undos} used)` : 'Take back';
   },
@@ -1667,15 +1685,36 @@ const gh = {
     const col = mv.color;
     if (this.useClock) this.clk[col] -= (performance.now() - this.turnStart) / 1000 - this.inc;
     this.turnStart = performance.now(); this.plies++;
-    this.mvs.push({ san: mv.san, uci: mv.from + mv.to + (mv.promotion || ''), from: mv.from, to: mv.to, piece: mv.piece, captured: mv.captured || null, color: mv.color, clk: null });
+    this.mvs.push({ san: mv.san, uci: mv.from + mv.to + (mv.promotion || ''), from: mv.from, to: mv.to, piece: mv.piece, captured: mv.captured || null, color: mv.color, clk: this.useClock ? Math.max(0, Math.round(this.clk[col])) : null });
     this.fens.push(this.chess.fen());
+    this.view = null;
     this.sync();
     if (!this.chess.isGameOver()) talk.moved(mv);
     if (this.chess.isCheckmate()) return this.end(col === this.me ? 'win' : 'loss', col === this.me ? `Checkmate. You beat ${this.bot ? this.bot.name : 'the ghost'}.` : `Checkmate. ${this.oppName} got you.`), true;
     if (this.chess.isGameOver()) return this.end('draw', 'Draw.'), true;
     return false;
   },
+  // Show position i of this game (0 = the start). The last position, or past it, means back to live.
+  viewAt(i) {
+    if (!this.chess) return;
+    const n = this.fens.length - 1;
+    i = Math.max(0, Math.min(n, i));
+    this.view = i >= n ? null : i;
+    this.sync();
+  },
   sync() {
+    if (this.view != null && this.view >= this.fens.length - 1) this.view = null;
+    const vb = $('gh-view');
+    if (this.view != null) {
+      const i = this.view, vm = this.mvs[i - 1];
+      this.stage.live(this.fens[i], { orient: this.me, movable: false, premove: false, premoves: [], last: vm ? [vm.from, vm.to] : null });
+      vb.hidden = false; vb.firstChild.textContent = vm ? 'Viewing ' + moveNo(this.offset + i - 1) + vm.san : 'Viewing the start';
+      const ch = new Chess(this.fens[i]), opp = this.me === 'w' ? 'b' : 'w';
+      $('gh-top-caps').innerHTML = capsHtml(ch, opp); $('gh-bot-caps').innerHTML = capsHtml(ch, this.me);
+      this.moveText(); this.tickClock();
+      return;
+    }
+    vb.hidden = true;
     const lm = this.mvs[this.mvs.length - 1];
     const mine = this.on && this.chess.turn() === this.me;
     if (!this.on) this.pre = [];
@@ -1698,7 +1737,7 @@ const gh = {
     if (!n || !this.mvs.slice(-n).some(m => m.color === this.me)) return;
     this.gtok++; this.thinking = false; this.pre = [];
     for (let i = 0; i < n; i++) { this.chess.undo(); this.mvs.pop(); this.fens.pop(); }
-    this.plies -= n; this.undos++; this.turnStart = performance.now();
+    this.view = null; this.plies -= n; this.undos++; this.turnStart = performance.now();
     this.fb('warn', `Move taken back. That is ${this.undos} this game, and the clock time is not refunded.`);
     this.sync();
   },
@@ -1775,6 +1814,9 @@ const gh = {
   end(result, msg) {
     if (!this.on) return;
     this.on = false; clearInterval(this.timer); this.gtok++; snd.play('end'); talk.end(result);
+    this.view = null; $('gh-view').hidden = true;
+    this.result = result; this.endMsg = msg; this.savedId = null;
+    $('gh-save').hidden = !this.bot || this.mvs.length < 2; $('gh-save').disabled = false; $('gh-save').textContent = 'Save game';
     if (this.bot) { const all = botRecs(), r = all[this.bot.id] || { win: 0, draw: 0, loss: 0 }; r[result]++; all[this.bot.id] = r; pls.set('bots10', all); }
     else { const rec = pls.get('ghost', { win: 0, draw: 0, loss: 0, assisted: 0 }); rec[result]++; if (this.undos) rec.assisted = (rec.assisted || 0) + 1; pls.set('ghost', rec); }
     $('gh-resign').disabled = true; $('gh-undo').disabled = true; $('gh-start').hidden = false; pl.leaveArmed = false; $('gh-back').textContent = '‹ Opponents'; pl.render();
@@ -1784,6 +1826,24 @@ const gh = {
     const cls = result === 'win' ? 'good' : result === 'loss' ? 'bad' : 'warn', head = esc(msg) + esc(extra);
     this.moveText(); this.tickClock(); this.recordText();
     this.review(cls, head);
+  },
+  // Keep a finished bot game: it shows up under History > Bot games with the same review tools.
+  async save() {
+    if (this.on || !this.bot || this.savedId || this.mvs.length < 2) return;
+    await book.load();
+    let opening = '';
+    for (let i = this.fens.length - 1; i >= 0 && !opening; i--) { const o = book.pos && book.at(this.fens[i]); if (o) opening = o.name; }
+    const now = new Date(), me = this.me, name = st.p ? st.user : 'you', bn = this.bot.name;
+    const res = this.result === 'draw' ? '1/2-1/2' : (this.result === 'win') === (me === 'w') ? '1-0' : '0-1';
+    const g = {
+      id: 'kb' + now.getTime().toString(36), kind: 'bot', platform: 'kish', botId: this.bot.id, me, ts: now.getTime(),
+      date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
+      white: me === 'w' ? name : bn, black: me === 'b' ? name : bn, whiteElo: me === 'w' ? null : botElo(this.bot), blackElo: me === 'b' ? null : botElo(this.bot),
+      result: res, termination: this.endMsg || '', tcLabel: pl.tc === '0' ? 'No clock' : pl.tc, base: this.useClock ? pl.base : null, inc: this.inc,
+      opening, moves: this.mvs.slice(), fens: this.fens.slice(),
+    };
+    await botGames.add(g);
+    this.savedId = g.id; $('gh-save').disabled = true; $('gh-save').textContent = 'Saved to History';
   },
   recordText() {
     const b = this.bot;
@@ -1811,6 +1871,20 @@ const gh = {
 // Called whenever records may have changed (also from markDirty).
 function ghRecord() { gh.recordText(); }
 
+
+// Saved bot games, kept per profile in IndexedDB (newest first, up to 300).
+const botGames = {
+  list: [], byId: {}, pid: null,
+  async load() {
+    if (this.pid === st.pid) return this.list;
+    const pid = st.pid; const l = (await idb.get('botgames:' + pid)) || [];
+    if (pid !== st.pid) return this.list;
+    this.pid = pid; this.list = l; this.byId = {}; for (const g of l) this.byId[g.id] = g;
+    return l;
+  },
+  async add(g) { await this.load(); this.list.unshift(g); this.list = this.list.slice(0, 300); this.byId[g.id] = g; await idb.set('botgames:' + st.pid, this.list); st.dirty.add('history'); },
+  async remove(id) { await this.load(); this.list = this.list.filter(g => g.id !== id); delete this.byId[id]; await idb.set('botgames:' + st.pid, this.list); },
+};
 
 /* ---------- bot trash talk ---------- */
 // The named bots talk at key moments: the start, your blunders, when they win material or are winning big,
@@ -1998,42 +2072,52 @@ const talk = {
 
 /* ---------- History ---------- */
 const hv = {
-  stage: null, res: 'all', tc: 'all', shown: 40, gid: null, tok: 0, oppRecs: null,
+  stage: null, res: 'all', tc: 'all', shown: 40, gid: null, tok: 0, oppRecs: null, src: 'games',
+  // Your imported games, or bot games you saved from Play.
+  game(id) { return st.byId[id] || botGames.byId[id] || null; },
+  colOf(g) { return g.me || C.userColor(g, st.user); },
+  recs(g) { if (!st.analysis[g.id] && st.evals[g.id]) st.analysis[g.id] = C.tagGame(g, st.evals[g.id], st.user); return st.analysis[g.id] || null; },
   init() {
     this.stage = new Stage($('h-stage'), { resetLabel: 'Undo my moves', resetMode: 'branch', onShow: () => this.markMove() });
+    $('h-src').onclick = e => { const b = e.target.closest('[data-s]'); if (!b || b.dataset.s === this.src) return; this.src = b.dataset.s; this.res = 'all'; this.tc = 'all'; this.shown = 40; this.renderList(); };
+    $('h-del').onclick = async () => { const g = this.game(this.gid); if (!g || g.kind !== 'bot') return; if ($('h-del').dataset.armed !== '1') { $('h-del').dataset.armed = '1'; $('h-del').textContent = 'Tap again to delete'; return; } await botGames.remove(g.id); this.close(); };
     $('h-res').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; this.res = b.dataset.r; this.shown = 40; this.renderList(); };
     $('h-tc').onchange = e => { this.tc = e.target.value; this.shown = 40; this.renderList(); };
     $('h-more').onclick = () => { this.shown += 40; this.renderList(); };
     $('h-back').onclick = () => this.close();
-    $('h-analyse').onclick = () => { const g = st.byId[this.gid]; if (g) an.openGame(g, this.stage.vari.length ? this.stage.idx : this.stage.idx); };
+    $('h-analyse').onclick = () => { const g = this.game(this.gid); if (g) an.openGame(g, this.stage.vari.length ? this.stage.idx : this.stage.idx); };
     // "What did Magnus play here?": the game in Analyse at this move, with the followed player's panel in view
-    $('h-follow').onclick = async () => { const g = st.byId[this.gid]; if (!g) return; an.openGame(g, this.stage.idx); setTimeout(() => $('an-fol').scrollIntoView({ block: 'start', behavior: 'smooth' }), 400); };
+    $('h-follow').onclick = async () => { const g = this.game(this.gid); if (!g) return; an.openGame(g, this.stage.idx); setTimeout(() => $('an-fol').scrollIntoView({ block: 'start', behavior: 'smooth' }), 400); };
     $('h-list').onclick = e => { const b = e.target.closest('[data-g]'); if (b) this.open(b.dataset.g); };
     $('h-moves').onclick = e => { const b = e.target.closest('[data-i]'); if (b) this.stage.goto(+b.dataset.i); };
   },
-  reset() { this.res = 'all'; this.tc = 'all'; this.shown = 40; this.close(true); },
+  reset() { this.res = 'all'; this.tc = 'all'; this.shown = 40; this.src = 'games'; this.close(true); },
+  source() { return this.src === 'bots' ? botGames.list : st.games; },
   filtered() {
-    return st.games.filter(g => {
-      const col = C.userColor(g, st.user);
+    return this.source().filter(g => {
+      const col = this.colOf(g);
       return (this.res === 'all' || C.gameOutcome(g, col) === this.res) && (this.tc === 'all' || g.tcLabel === this.tc);
     });
   },
   renderList() {
+    document.querySelectorAll('#h-src button').forEach(b => b.classList.toggle('on', b.dataset.s === this.src));
+    if (this.src === 'bots' && botGames.pid !== st.pid) { $('h-list').innerHTML = ''; botGames.load().then(() => { if (this.src === 'bots') this.renderList(); }); return; }
+    const src = this.source();
     document.querySelectorAll('#h-res button').forEach(b => b.classList.toggle('on', b.dataset.r === this.res));
-    const tcs = {}; for (const g of st.games) tcs[g.tcLabel] = (tcs[g.tcLabel] || 0) + 1;
+    const tcs = {}; for (const g of src) tcs[g.tcLabel] = (tcs[g.tcLabel] || 0) + 1;
     if (this.tc !== 'all' && !tcs[this.tc]) this.tc = 'all';
     $('h-tc').innerHTML = `<option value="all">All time controls</option>` + Object.entries(tcs).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<option value="${esc(t)}"${t === this.tc ? ' selected' : ''}>${esc(t)} (${n})</option>`).join('');
     const list = this.filtered();
     $('h-count').textContent = plural(list.length, 'game');
-    if (!st.games.length) { $('h-list').innerHTML = `<div class="empty"><strong>No games yet</strong>Tap sync at the top to fetch them.</div>`; $('h-more').hidden = true; return; }
+    if (!src.length) { $('h-list').innerHTML = this.src === 'bots' ? `<div class="empty"><strong>No saved bot games yet</strong>Finish a game in Play and tap Save game. It shows up here with the full review.</div>` : `<div class="empty"><strong>No games yet</strong>Tap sync at the top to fetch them.</div>`; $('h-more').hidden = true; return; }
     if (!list.length) { $('h-list').innerHTML = `<div class="empty">No games match these filters.</div>`; $('h-more').hidden = true; return; }
     $('h-list').innerHTML = list.slice(0, this.shown).map(g => {
-      const col = C.userColor(g, st.user), out = C.gameOutcome(g, col), opp = oppOf(g, col), recs = st.analysis[g.id];
+      const col = this.colOf(g), out = C.gameOutcome(g, col), opp = oppOf(g, col), recs = this.recs(g);
       const acc = recs ? C.accuracyOf(recs) : null, bl = recs ? recs.filter(r => r.sev === 'blunder').length : null;
       return `<button type="button" class="grow-row" data-g="${esc(g.id)}">
         <span class="stripe ${out}"></span>
         <span class="when">${String(g.date || '').slice(0, 4) === String(new Date().getFullYear()) ? shortDate(g.date) : usDate(g.date)}<br>${esc(g.tcLabel)}</span>
-        <span class="vs"><b><i class="cdot ${col}"></i>${esc(opp.name)}${opp.elo ? ' <span style="display:inline;color:var(--dim)">(' + opp.elo + ')</span>' : ''}</b><span>${esc(C.resultText(g, col))} · ${esc(C.openingFamily(g.opening))}</span></span>
+        <span class="vs"><b><i class="cdot ${col}"></i>${esc(opp.name)}${opp.elo ? ' <span style="display:inline;color:var(--dim)">(' + opp.elo + ')</span>' : ''}</b><span>${esc(C.resultText(g, col))} · ${esc(g.opening || g.kind !== 'bot' ? C.openingFamily(g.opening) : 'Bot game')}</span></span>
         <span class="acc">${acc != null ? Math.round(acc) + '%' : '–'}<span>${acc != null ? 'accuracy' : 'not analysed'}</span></span>
         <span class="bl">${bl != null ? `<b>${bl}</b> ${bl === 1 ? 'blunder' : 'blunders'}` : ''}</span>
       </button>`;
@@ -2041,15 +2125,16 @@ const hv = {
     $('h-more').hidden = list.length <= this.shown;
   },
   open(gid) {
-    const g = st.byId[gid]; if (!g) return;
+    const g = this.game(gid); if (!g) return;
+    $('h-del').hidden = g.kind !== 'bot'; $('h-del').dataset.armed = ''; $('h-del').textContent = 'Delete';
     this.gid = gid; this.tok++;
     this.listScroll = window.scrollY;
     $('h-list-view').hidden = true; $('h-game-view').hidden = false;
-    const col = C.userColor(g, st.user), opp = oppOf(g, col);
-    $('h-title').innerHTML = `<b>${esc(st.p.name)}${meElo(g, col) ? ' (' + meElo(g, col) + ')' : ''} vs ${esc(opp.name)}${opp.elo ? ' (' + opp.elo + ')' : ''}</b><span>${esc(C.resultText(g, col))} · ${usDate(g.date)} · ${esc(g.tcLabel)} · ${esc(C.openingFamily(g.opening))}</span>`;
+    const col = this.colOf(g), opp = oppOf(g, col);
+    $('h-title').innerHTML = `<b>${esc(st.p.name)}${meElo(g, col) ? ' (' + meElo(g, col) + ')' : ''} vs ${esc(opp.name)}${opp.elo ? ' (' + opp.elo + ')' : ''}</b><span>${esc(C.resultText(g, col))} · ${usDate(g.date)} · ${esc(g.tcLabel)} · ${esc(g.opening || g.kind !== 'bot' ? C.openingFamily(g.opening) : 'Bot game')}</span>`;
     const link = gameLink(g, null, col);
     $('h-link').hidden = !link; $('h-link').href = link || '#'; $('h-link').textContent = `Open on ${platLabel(g)} ↗`;
-    this.stage.setGame({ fens: g.fens, moves: g.moves, evals: st.evals[g.id] || null, anchor: 0, orient: col, userColor: col, marks: badPlies(st.analysis[g.id]), anchorNote: '' });
+    this.stage.setGame({ fens: g.fens, moves: g.moves, evals: st.evals[g.id] || null, anchor: 0, orient: col, userColor: col, marks: badPlies(this.recs(g)), anchorNote: '' });
     this.fill();
     window.scrollTo(0, 0);
     if (!st.evals[g.id]) this.analyseNow(g);
@@ -2069,19 +2154,19 @@ const hv = {
     const counting = { analyse: (fen, d) => st.engI.analyse(fen, d).then(e => { done++; if (tok === this.tok && done % 4 === 0) fb.textContent = `Analysing this game… ${Math.round(100 * done / n)}%`; return e; }) };
     const ev = await C.analyseGame(g, counting, st.depth, () => tok !== this.tok || !!st.evals[g.id]);
     if (!ev) { if (tok === this.tok && st.evals[g.id]) this.onAnalysed(g.id); return; }
-    if (!st.evals[g.id]) { st.evals[g.id] = ev; st.analysis[g.id] = C.tagGame(g, ev, st.user); saveEvals(); recompute(); }
+    if (!st.evals[g.id]) { st.evals[g.id] = ev; st.analysis[g.id] = C.tagGame(g, ev, st.user); saveEvals(); if (g.kind !== 'bot') recompute(); }
     this.onAnalysed(g.id);
   },
   onAnalysed(gid) {
     if (gid !== this.gid) return;
     $('h-fb').hidden = true;
-    this.stage.setEvals(st.evals[gid], badPlies(st.analysis[gid]));
+    this.stage.setEvals(st.evals[gid], badPlies(this.recs(this.game(gid))));
     this.fill();
   },
   fill() {
-    const g = st.byId[this.gid]; if (!g) return;
-    const col = C.userColor(g, st.user), oppCol = col === 'w' ? 'b' : 'w', ev = st.evals[g.id];
-    const mine = st.analysis[g.id] || null;
+    const g = this.game(this.gid); if (!g) return;
+    const col = this.colOf(g), oppCol = col === 'w' ? 'b' : 'w', ev = st.evals[g.id];
+    const mine = this.recs(g);
     const theirs = ev ? C.tagGame(g, ev, oppOf(g, col).name) : null;
     const sevOf = {}; for (const r of (mine || []).concat(theirs || [])) if (r.sev) sevOf[r.ply] = r.sev;
     // move labels (needs the opening book for "Book"; load it once, then fill again)
@@ -2261,6 +2346,9 @@ const an = {
     // Scroll only the move list, never the page (on phones scrollIntoView dragged the whole screen down).
     const box = $('an-moves'), on = box.querySelector('.on');
     if (on) { const top = on.offsetTop - box.offsetTop; if (top < box.scrollTop) box.scrollTop = top - 6; else if (top + on.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + on.offsetHeight - box.clientHeight + 6; }
+    // Captured pieces and the material edge, like in a bot game: the top side's haul above the board, yours below.
+    const ch = new Chess(this.fen()), bot = this.orient, top = bot === 'w' ? 'b' : 'w';
+    $('an-caps-top').innerHTML = capsHtml(ch, top); $('an-caps-bot').innerHTML = capsHtml(ch, bot);
     this.showOpening();
     if (fol.list) fol.render();
     $('an-fen').value = this.fen();
@@ -2794,7 +2882,7 @@ function clockTcList() {
 function renderStats() {
   const S = st.S, el = $('stats-body');
   if (!S || !S.games) { el.innerHTML = `<div class="empty"><strong>No games yet</strong>Tap sync at the top to fetch them.</div>`; return; }
-  el.innerHTML = statsOverview(S) + statsMistakes(S) + statsClock() + statsOpenings(S);
+  el.innerHTML = statsOverview(S) + statsMistakes(S) + statsClock() + statsOpenings();
 }
 
 function statsOverview(S) {
@@ -2870,12 +2958,101 @@ function statsClock() {
   </section>`;
 }
 
-function statsOpenings(S) {
-  const ops = Object.values(S.openings).sort((a, b) => b.n - a.n).slice(0, 12);
-  return `<section class="ssec" id="sec-openings"><h2>Openings</h2><div class="sub">Your most played openings, by family.</div>
-    <div class="card"><div class="tblwrap"><table><thead><tr><th>Opening</th><th class="num">Games</th><th>Won · drawn · lost</th><th class="num">Score</th><th class="num">As W / B</th><th class="num">Blunders a game</th></tr></thead><tbody>
-    ${ops.map(o => `<tr><td>${esc(o.name)}</td><td class="num">${o.n}</td><td><div class="wdl" title="${o.win} won, ${o.draw} drawn, ${o.loss} lost"><i style="width:${100 * o.win / o.n}%;background:var(--good)"></i><i style="width:${100 * o.draw / o.n}%;background:#77746f"></i><i style="width:${100 * o.loss / o.n}%;background:var(--blunder)"></i></div></td><td class="num">${Math.round(100 * o.pts / o.n)}%</td><td class="num">${o.w} / ${o.b}</td><td class="num">${o.analysed ? fmt1(o.blunders / o.analysed) : '–'}</td></tr>`).join('')}
-    </tbody></table></div></div></section>`;
+/* Openings: a table by family (all games, or only as White / Black). Tap a row for your usual line, where you
+   tend to go wrong, and your most recent games in it; tap a game to open it in History where the book ran out. */
+const opv = { side: 'all', open: null, shown: 5, all: false };
+// Ply index (into g.moves) of the first move that left the opening book, or -1 if the game never left it.
+function bookExit(g) {
+  if (!book.pos) return null;
+  if (g._bx !== undefined) return g._bx;
+  let x = -1;
+  for (let i = 0; i < g.moves.length; i++) if (!book.at(g.fens[i + 1])) { x = i; break; }
+  return (g._bx = x);
+}
+function opGroups(side) {
+  const m = {};
+  for (const g of st.games) {
+    const col = C.userColor(g, st.user); if (!col || (side !== 'all' && col !== side)) continue;
+    const fam = C.openingFamily(g.opening), out = C.gameOutcome(g, col);
+    const o = m[fam] = m[fam] || { name: fam, n: 0, pts: 0, win: 0, draw: 0, loss: 0, w: 0, b: 0, blunders: 0, analysed: 0, games: [] };
+    o.n++; o.pts += out === 'win' ? 1 : out === 'draw' ? .5 : 0; if (o[out] !== undefined) o[out]++; o[col]++; o.games.push(g);
+    const recs = st.analysis[g.id]; if (recs) { o.analysed++; o.blunders += recs.filter(r => r.sev === 'blunder').length; }
+  }
+  for (const o of Object.values(m)) o.games.sort((a, b) => b.ts - a.ts);
+  return Object.values(m).sort((a, b) => b.n - a.n);
+}
+const sanLine = (moves, from = 0) => moves.map((s, i) => { const p = from + i; return (p % 2 === 0 ? (p / 2 + 1) + '. ' : i === 0 ? Math.floor(p / 2) + 1 + '… ' : '') + s; }).join(' ');
+// The line you play most: at each move, the most common choice while it still covers at least half of the games.
+function usualLine(games) {
+  let pool = games, line = [];
+  for (let i = 0; i < 16 && pool.length >= 2; i++) {
+    const cnt = {}; for (const g of pool) { const m = g.moves[i]; if (m) cnt[m.san] = (cnt[m.san] || 0) + 1; }
+    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+    if (!top || top[1] < 2 || top[1] < pool.length / 2) break;
+    line.push(top[0]); pool = pool.filter(g => g.moves[i] && g.moves[i].san === top[0]);
+  }
+  return { line, n: pool.length };
+}
+function opReport(o) {
+  const games = o.games, u = usualLine(games);
+  let h = '<div class="oprep">';
+  // your usual line, and where you usually leave the book
+  const ex = games.map(bookExit).filter(x => x != null);
+  let leave = '';
+  if (ex.length) {
+    const out = ex.filter(x => x >= 0).sort((a, b) => a - b);
+    if (out.length) { const med = out[Math.floor(out.length / 2)]; leave = ` You usually leave the book around move ${Math.floor(med / 2) + 1}.`; }
+    else leave = ' These games all stayed in the book to the end.';
+  }
+  h += `<div class="opbox"><b>Your usual line</b>${u.line.length ? `<span class="opline">${esc(sanLine(u.line))}</span><span class="dim">Played in ${u.n} of ${plural(games.length, 'game')}.${leave}</span>` : `<span class="dim">No line repeats yet.${leave}</span>`}</div>`;
+  // where you go wrong: your first blunder or mistake in each analysed game
+  const firsts = [];
+  for (const g of games) { const r = (st.analysis[g.id] || []).find(x => x.sev === 'blunder' || x.sev === 'mistake'); if (r) firsts.push({ g, r }); }
+  const an = games.filter(g => st.analysis[g.id]).length;
+  let wrong;
+  if (!an) wrong = '<span class="dim">Shows up once a few of these games are analysed.</span>';
+  else if (!firsts.length) wrong = `<span class="dim">No mistakes found in ${plural(an, 'analysed game')}. Nice.</span>`;
+  else {
+    const grp = {}; for (const f of firsts) { const k = posKey(f.r.fen) + '|' + f.r.uci; (grp[k] = grp[k] || []).push(f); }
+    const top = Object.values(grp).sort((a, b) => b.length - a.length)[0];
+    if (top.length >= 2) {
+      const f = top[0];
+      wrong = `<span class="opline">${moveNo(f.r.ply)}${esc(f.r.san)}?</span><span class="dim">Your most common first slip: the same move in the same position in ${top.length} of ${plural(an, 'analysed game')}.</span><button class="btn quiet sm" type="button" data-opg="${esc(f.g.id)}" data-ply="${f.r.ply + 1}">See it</button>`;
+    } else {
+      const ms = firsts.map(f => Math.floor(f.r.ply / 2) + 1).sort((a, b) => a - b), med = ms[Math.floor(ms.length / 2)];
+      const cats = {}; for (const f of firsts) if (f.r.cat) cats[f.r.cat] = (cats[f.r.cat] || 0) + 1;
+      const cat = Object.entries(cats).sort((a, b) => b[1] - a[1])[0];
+      wrong = `<span class="opline">Around move ${med}</span><span class="dim">Your first mistake comes there in a typical game (${firsts.length} of ${plural(an, 'analysed game')} had one)${cat && CAT_PHRASE[cat[0]] ? ', most often ' + CAT_PHRASE[cat[0]] : ''}.</span>`;
+    }
+  }
+  h += `<div class="opbox"><b>Where you go wrong</b>${wrong}</div></div>`;
+  // recent games
+  const list = games.slice(0, opv.shown);
+  h += '<div class="opgames">' + list.map(g => {
+    const col = C.userColor(g, st.user), out = C.gameOutcome(g, col), opp = oppOf(g, col), x = bookExit(g);
+    const ply = x == null || x < 0 ? g.fens.length - 1 : x + 1;
+    return `<button type="button" class="opg" data-opg="${esc(g.id)}" data-ply="${ply}"><span class="stripe ${out}"></span><i class="cdot ${col}"></i><span class="who"><b>${esc(opp.name)}${opp.elo ? ` <span class="dim">(${opp.elo})</span>` : ''}</b><span class="dim">${esc(g.opening || o.name)}</span></span><span class="res ${out}">${out === 'win' ? 'Won' : out === 'loss' ? 'Lost' : out === 'draw' ? 'Draw' : '–'}</span><span class="dim when">${usDate(g.date)}</span></button>`;
+  }).join('') + '</div>';
+  if (games.length > opv.shown) h += `<div class="btns" style="justify-content:center"><button class="btn quiet sm" type="button" data-opmore>Show more (${games.length - opv.shown} left)</button></div>`;
+  return h;
+}
+function statsOpenings() {
+  if (!book.pos) book.load().then(() => { if (book.pos && currentTab() === 'stats') { const y = scrollY; renderStats(); scrollTo(0, y); } });
+  const all = opGroups(opv.side), ops = opv.all ? all : all.slice(0, 12);
+  if (opv.open && !all.some(o => o.name === opv.open)) opv.open = null;
+  const seg = `<div class="seg opside">${[['all', 'All'], ['w', 'As White'], ['b', 'As Black']].map(([k, l]) => `<button type="button" data-opside="${k}" class="${opv.side === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  return `<section class="ssec" id="sec-openings"><h2>Openings</h2><div class="sub">Your most played openings, by family. Tap one for your usual line, where you go wrong, and your recent games in it.</div>
+    ${seg}
+    <div class="card"><div class="tblwrap"><table class="optbl"><thead><tr><th>Opening</th><th class="num">Games</th><th>Won · drawn · lost</th><th class="num">Score</th>${opv.side === 'all' ? '<th class="num">As W / B</th>' : ''}<th class="num">Blunders a game</th></tr></thead><tbody>
+    ${ops.map(o => `<tr class="oprow${opv.open === o.name ? ' open' : ''}" data-op="${esc(o.name)}" tabindex="0"><td><span class="caret">▸</span>${esc(o.name)}</td><td class="num">${o.n}</td><td><div class="wdl" title="${o.win} won, ${o.draw} drawn, ${o.loss} lost"><i style="width:${100 * o.win / o.n}%;background:var(--good)"></i><i style="width:${100 * o.draw / o.n}%;background:#77746f"></i><i style="width:${100 * o.loss / o.n}%;background:var(--blunder)"></i></div></td><td class="num">${Math.round(100 * o.pts / o.n)}%</td>${opv.side === 'all' ? `<td class="num">${o.w} / ${o.b}</td>` : ''}<td class="num">${o.analysed ? fmt1(o.blunders / o.analysed) : '–'}</td></tr>` + (opv.open === o.name ? `<tr class="opx"><td colspan="${opv.side === 'all' ? 6 : 5}"><div class="opwrap">${opReport(o)}</div></td></tr>` : '')).join('')}
+    </tbody></table></div>
+    ${all.length > 12 ? `<div class="btns" style="justify-content:center;margin-top:8px"><button class="btn quiet sm" type="button" data-opall>${opv.all ? 'Show top 12' : `Show all ${all.length} openings`}</button></div>` : ''}</div></section>`;
+}
+function openGameAt(gid, ply) {
+  if (!st.byId[gid]) return;
+  hv.src = 'games'; hv.open(gid);
+  location.hash = '#history';
+  setTimeout(() => hv.stage.goto(ply), 0);
 }
 
 function initStats() {
@@ -2884,10 +3061,17 @@ function initStats() {
     document.querySelectorAll('#st-nav button').forEach(x => x.classList.toggle('on', x === b));
     const sec = $('sec-' + b.dataset.s); if (sec) sec.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   };
+  $('stats-body').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.oprow')) { e.preventDefault(); e.target.click(); } });
   $('stats-body').addEventListener('change', e => { if (e.target.id === 'st-clocktc') { pls.set('clocktc', e.target.value); const y = window.scrollY; renderStats(); window.scrollTo(0, y); } });
   $('stats-body').addEventListener('click', e => {
     const s = e.target.closest('[data-sink]'); if (s) { const r = (st.clockSinks || [])[+s.dataset.sink]; if (r) dr.startWith(r); return; }
-    const p = e.target.closest('[data-practice]'); if (p) { setTrainMode('pz'); pz.setFilter(p.dataset.practice); }
+    const p = e.target.closest('[data-practice]'); if (p) { setTrainMode('pz'); pz.setFilter(p.dataset.practice); return; }
+    const rerender = () => { const y = window.scrollY; $('sec-openings').outerHTML = statsOpenings(); window.scrollTo(0, y); };
+    const g = e.target.closest('[data-opg]'); if (g) return openGameAt(g.dataset.opg, +g.dataset.ply);
+    const sd = e.target.closest('[data-opside]'); if (sd) { opv.side = sd.dataset.opside; opv.open = null; opv.shown = 5; return rerender(); }
+    if (e.target.closest('[data-opmore]')) { opv.shown += 10; return rerender(); }
+    if (e.target.closest('[data-opall]')) { opv.all = !opv.all; return rerender(); }
+    const r = e.target.closest('[data-op]'); if (r) { opv.open = opv.open === r.dataset.op ? null : r.dataset.op; opv.shown = 5; return rerender(); }
   });
 }
 
@@ -2956,6 +3140,11 @@ function initImprove() {
 // One entry per change. rel: the update it shipped in (newer updates sort later as text). imp: how big it is
 // (the biggest show first). s: one short line. go: where tapping it takes you (a tab, then an element to show).
 const NEWS = [
+  { rel: '2026-12-08', imp: 9, ic: 'book', t: 'Openings, up close', s: 'Tap an opening for your usual line, your slips and your games.', go: ['stats', 'sec-openings'] },
+  { rel: '2026-12-08', imp: 8, ic: 'back', t: 'Look back mid-game', s: 'Arrows or tap a move to see earlier positions.', go: ['play'] },
+  { rel: '2026-12-08', imp: 7, ic: 'save', t: 'Save bot games', s: 'Keep a game, then review it in History > Bot games.', go: ['history'] },
+  { rel: '2026-12-08', imp: 4, ic: 'scale', t: 'Material in Analyse', s: 'Captured pieces and the +score by the board.', go: ['analyse'] },
+  { rel: '2026-12-08', imp: 3, ic: 'fit', t: 'Analyse on big screens', s: 'The engine and moves stay beside the board.', go: ['analyse'] },
   { rel: '2026-12-07', imp: 9, ic: 'talk', t: 'Bots talk trash', s: 'They roast your blunders. Mute them by the board.', go: ['play'] },
   { rel: '2026-12-07', imp: 5, ic: 'sound', t: 'Sound styles', s: 'Pick Soft, Wood or Click in Settings.', go: ['settings', 's-sndstyle'] },
   { rel: '2026-12-06b', imp: 8, ic: 'fit', t: 'Board fits your window', s: 'No more zooming in half-screen windows.', go: ['play'] },
@@ -2984,6 +3173,9 @@ const NEWS_IC = {
   rush: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
   label: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
   book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/>',
+  back: '<path d="M11 6l-6 6 6 6"/><path d="M5 12h9a5 5 0 0 1 5 5v1"/>',
+  save: '<path d="M6 3h10l3 3v15H6z"/><path d="M9 3v5h6V3M9 21v-6h6v6"/>',
+  scale: '<path d="M12 4v16M7 20h10M5 8h14"/><path d="M5 8l-2.5 6h5zM19 8l-2.5 6h5z"/>',
   clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 3h6"/>',
 };
 const relDay = r => new Date(r.slice(0, 10) + 'T12:00:00');
@@ -3232,7 +3424,8 @@ function fitBoards() {
     if (narrow) { size = Math.min(cw, byHeight); stack = true; }
     else {
       const beside = Math.min(byHeight, cw - SIDE_MIN - GAP), under = Math.min(byHeight, cw);
-      stack = under - beside > 80; size = stack ? under : beside;
+      // Keep the side panel beside the board unless that squeezes the board below ~440px.
+      stack = beside < 440 && under - beside > 80; size = stack ? under : beside;
     }
     size = Math.max(260, Math.min(size, 900));
     if (Math.abs((parseFloat(tr.style.getPropertyValue('--bw')) || 0) - size) > 2) tr.style.setProperty('--bw', size + 'px');
@@ -3285,7 +3478,7 @@ async function migrate() {
 
 /* ---------- boot ---------- */
 async function boot() {
-  window.kish = { st, ds, pz, dr, fol, gh, mai, snd, news, talk };   // handle for the browser console and tests
+  window.kish = { st, ds, pz, dr, fol, gh, mai, snd, news, talk, hv, an, botGames, opv };   // handle for the browser console and tests
   initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); initStats(); initImprove(); initSettings(); su.init(); news.init();
   await idb.open();
   await migrate();

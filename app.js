@@ -3144,6 +3144,7 @@ const NEWS = [
   { rel: '2026-12-08', imp: 8, ic: 'back', t: 'Look back mid-game', s: 'Arrows or tap a move to see earlier positions.', go: ['play'] },
   { rel: '2026-12-08', imp: 7, ic: 'save', t: 'Save bot games', s: 'Keep a game, then review it in History > Bot games.', go: ['history'] },
   { rel: '2026-12-08', imp: 4, ic: 'scale', t: 'Material in Analyse', s: 'Captured pieces and the +score by the board.', go: ['analyse'] },
+  { rel: '2026-12-08b', imp: 2, ic: 'clock', t: 'Quicker updates', s: 'An open app spots new versions within minutes.', go: ['train'] },
   { rel: '2026-12-08', imp: 3, ic: 'fit', t: 'Analyse on big screens', s: 'The engine and moves stay beside the board.', go: ['analyse'] },
   { rel: '2026-12-07', imp: 9, ic: 'talk', t: 'Bots talk trash', s: 'They roast your blunders. Mute them by the board.', go: ['play'] },
   { rel: '2026-12-07', imp: 5, ic: 'sound', t: 'Sound styles', s: 'Pick Soft, Wood or Click in Settings.', go: ['settings', 's-sndstyle'] },
@@ -3520,8 +3521,10 @@ async function initOffline() {
   watch(reg.installing);
   reg.addEventListener('updatefound', () => watch(reg.installing));
   const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+  // Look for a new version when you come back to the app (another tab or another window) and every 5 minutes.
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
-  setInterval(check, 30 * 60 * 1000);
+  window.addEventListener('focus', check);
+  setInterval(check, 5 * 60 * 1000);
 }
 window.addEventListener('online', () => { syncNote(''); if (st.p) syncProfile().catch(() => {}); });
 window.addEventListener('offline', () => syncNote('Offline'));

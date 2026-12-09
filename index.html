@@ -168,8 +168,11 @@ input[type=file] { font-size: 14px; color: var(--dim); }
 .trainer.stack > .side { width: var(--bw, 540px); max-width: 100%; }
 .boardcol { min-width: 0; }
 .side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; align-content: start; }
-#an-main .trainer { grid-template-columns: minmax(0, var(--bw, 540px)) minmax(330px, 1fr); }
-#an-main .trainer.stack { grid-template-columns: minmax(0, var(--bw, 540px)); }
+/* Analyse's side panel needs more room than the others; phones use the single column set further down */
+@media (min-width: 761px) {
+  #an-main .trainer { grid-template-columns: minmax(0, var(--bw, 540px)) minmax(330px, 1fr); }
+  #an-main .trainer.stack { grid-template-columns: minmax(0, var(--bw, 540px)); }
+}
 .board { display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1; width: 100%; position: relative; user-select: none; -webkit-user-select: none; touch-action: none; border-radius: 4px; overflow: hidden; }
 .sq { position: relative; }
 .sq.l { background: var(--sq-light); }

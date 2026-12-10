@@ -3113,6 +3113,28 @@ const OPSWAP = {
   italian: { name: 'Italian Game (slow)', side: 'w', vs: 'e5', why: 'Calm and solid with d3: no gambits to calculate, just good squares for your pieces.' },
 };
 
+// Lessons: openings taught move by move, built from the lines above. Each chapter is one line.
+const LESSONS = [
+  { id: 'london', name: 'London System', side: 'w', tag: 'One setup against almost everything',
+    intro: 'The London is a system: you put your pieces on the same squares whatever Black does. Pawns on d4, e3 and c3, the bishop out to f4 before e3, knights on f3 and d2, bishop on d3, castle. Very little to memorise, solid, and easy to play fast in blitz.',
+    chapters: ['london', 'london-qb6', 'london-kid'] },
+  { id: 'italian', name: 'Italian Game (slow)', side: 'w', tag: 'Calm 1.e4 with good squares for every piece',
+    intro: 'The slow Italian puts your bishop on c4, aiming at f7, and backs up e4 with d3 instead of rushing d4. No gambits to calculate: you develop, castle, and outplay them later.',
+    chapters: ['italian', 'italian-2n'] },
+  { id: 'facing', name: 'Facing Black\'s defences', side: 'w', tag: 'What to do when they don\'t play 1...e5',
+    intro: 'After 1.e4 Black has many choices. Here is one simple, safe answer to each of the common ones, so you never have to improvise in the first five moves.',
+    chapters: ['vs-scandi', 'vs-sicilian', 'vs-sicilian-d5', 'vs-french', 'vs-pirc', 'vs-petrov', 'vs-stafford'] },
+  { id: 'caro', name: 'Caro-Kann', side: 'b', tag: 'Solid answer to 1.e4, no f7 attacks',
+    intro: 'The Caro-Kann starts 1.e4 c6 and 2...d5. Because you never play ...e5, the early Qh5, Bc4 and Ng5 attacks on f7 have nothing to aim at. One rule runs through every line: get the light bishop out to f5 or g4 BEFORE you play ...e6.',
+    chapters: ['caro', 'caro-adv', 'caro-exch', 'caro-bc4'] },
+  { id: 'slav', name: 'Slav setup', side: 'b', tag: 'The same plan against 1.d4, 1.c4 and 1.Nf3',
+    intro: 'Against everything except 1.e4 you build the same shape as the Caro-Kann: pawns on d5 and c6, the bishop out to f5 or g4, then ...e6, ...Nf6, ...Nbd7 and castle. One structure, one plan.',
+    chapters: ['slav', 'vs-london', 'vs-english'] },
+  { id: 'traps', name: 'Against early attacks', side: 'b', tag: 'If you keep playing 1...e5',
+    intro: 'If you answer 1.e4 with 1...e5, these are the cheap attacks you will meet in blitz: the early queen, Ng5 at f7, and the Italian. Learn the one safe reply to each and they stop working.',
+    chapters: ['vs-qh5', 'vs-fried', 'vs-italian'] },
+];
+
 /* ---------- Openings coach ----------
    A report on how your openings go (from your own games), a repertoire drafted from the moves you actually play,
    and a free board with a coach beside it: hints, why one move beats another, and what your opponents usually
@@ -3449,6 +3471,7 @@ const opTheirNote = (fen, uci) => { const n = opNotes().note.get('opp|' + posKey
 const op = {
   view: 'report', col: 'w', start: START_FEN, moves: [], idx: 0, hint: 0, verdict: null, guide: null, tok: 0, lines: [], drafting: false,
   init() {
+    les.init();
     this.board = new Board($('op-bd'));
     this.board.onMove = m => this.move(m);
     $('op-tabs').onclick = e => { const b = e.target.closest('[data-v]'); if (b) this.setView(b.dataset.v); };
@@ -3461,7 +3484,7 @@ const op = {
     $('op-elines').onclick = e => { const b = e.target.closest('[data-l]'); if (b && this.lines[+b.dataset.l]) this.move({ from: this.lines[+b.dataset.l].pv[0].slice(0, 2), to: this.lines[+b.dataset.l].pv[0].slice(2, 4), promotion: this.lines[+b.dataset.l].pv[0][4] }); };
     $('op-report').onclick = e => this.reportClick(e);
     document.addEventListener('keydown', e => {
-      if (currentTab() !== 'openings' || this.view === 'report' || e.target.closest('input, textarea, select')) return;
+      if (currentTab() !== 'openings' || (this.view !== 'w' && this.view !== 'b') || e.target.closest('input, textarea, select')) return;
       const k = { ArrowLeft: 'prev', ArrowRight: 'next', ArrowUp: 'first', ArrowDown: 'last' }[e.key];
       if (k) { e.preventDefault(); this.act(k); }
     });
@@ -3472,7 +3495,7 @@ const op = {
   onHide() { this.tok++; if (st.engX) st.engX.stop(); },
   setView(v) {
     this.view = v;
-    if (v !== 'report' && v !== this.col) { this.col = v; this.guide = null; this.load({ col: v, moves: [], idx: 0 }, true); }
+    if ((v === 'w' || v === 'b') && v !== this.col) { this.col = v; this.guide = null; this.load({ col: v, moves: [], idx: 0 }, true); }
     this.remember(); this.render();
   },
   remember() { devSet('op-cur', { view: this.view, col: this.col, moves: this.moves.map(m => m.uci), idx: this.idx }); },
@@ -3531,7 +3554,7 @@ const op = {
     v.pending = false; this.renderCoach(); this.engine();
   },
   show() {
-    const fen = this.fen(), m = this.idx > 0 ? this.moves[this.idx - 1] : null, t = this.view !== 'report' && fen.split(' ')[1] === this.col ? this.target(fen) : null;
+    const fen = this.fen(), m = this.idx > 0 ? this.moves[this.idx - 1] : null, t = fen.split(' ')[1] === this.col ? this.target(fen) : null;
     const arrow = this.hint >= 2 && t ? [t.u.slice(0, 2), t.u.slice(2, 4)] : null;
     this.board.set(fen, { orient: this.col, movable: true, last: m ? [m.from, m.to] : null, arrow });
     if (this.hint === 1 && t) { this.board.marks.squares = new Set([t.u.slice(0, 2)]); this.board.render(); }
@@ -3546,7 +3569,7 @@ const op = {
   // The engine card: off by default, so you think first.
   async engine() {
     const tok = this.tok, fen = this.fen();
-    if (!$('op-eng').checked || this.view === 'report') { $('op-elines').innerHTML = '<div class="note">Engine hidden. The coach still checks your moves.</div>'; return; }
+    if (!$('op-eng').checked || (this.view !== 'w' && this.view !== 'b')) { $('op-elines').innerHTML = '<div class="note">Engine hidden. The coach still checks your moves.</div>'; return; }
     const eng = await engX(); if (!eng || tok !== this.tok || fen !== this.fen()) return;
     eng.stop(); this.lines = [];
     $('op-elines').innerHTML = '<div class="note">Thinking…</div>';
@@ -3563,7 +3586,7 @@ const op = {
   },
   // ---------- coach panel ----------
   renderCoach() {
-    const el = $('op-coach'); if (this.view === 'report') return;
+    const el = $('op-coach'); if (this.view !== 'w' && this.view !== 'b') return;
     const fen = this.fen(), myTurn = fen.split(' ')[1] === this.col, h = [];
     const L = this.guide ? opNotes().lines[this.guide] : null;
     if (L) h.push(`<div class="opguide"><span>Learning: <b>${esc(L.name)}</b></span><button type="button" class="btn quiet sm" data-c="adopt">Add to my lines</button><button type="button" class="opx" data-c="unguide" aria-label="Stop learning this line">×</button></div>`);
@@ -3670,10 +3693,12 @@ const op = {
   render() {
     if (currentTab() !== 'openings') return;
     document.querySelectorAll('#op-tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === this.view));
-    const board = this.view !== 'report';
-    $('op-report').hidden = board; $('op-board').hidden = !board;
+    const board = this.view === 'w' || this.view === 'b';
+    $('op-report').hidden = this.view !== 'report'; $('op-board').hidden = !board; $('op-les').hidden = this.view !== 'lessons';
     if (board) { this.show(); requestAnimationFrame(fitBoards); }
-    else { this.tok++; if (st.engX) st.engX.stop(); this.renderReport(); }
+    else { this.tok++; if (st.engX) st.engX.stop(); }
+    if (this.view === 'report') this.renderReport();
+    if (this.view === 'lessons') { if (les.L) { les.show(); requestAnimationFrame(fitBoards); } else les.renderList(); }
   },
   renderReport() {
     const el = $('op-report');
@@ -3721,7 +3746,7 @@ const op = {
     const r = b.dataset.r;
     if (r === 'side') this.setView(b.dataset.col);
     else if (r === 'open') this.open(b.dataset.col, b.dataset.path ? b.dataset.path.split(',') : [], null);
-    else if (r === 'learn') { const L = opNotes().lines[b.dataset.id]; this.open(L.side, [], L.id); }
+    else if (r === 'learn') { const id = b.dataset.id, L = LESSONS.find(x => x.chapters.includes(id)); this.view = 'lessons'; this.remember(); les.open(L.id, L.chapters.indexOf(id)); this.render(); }
     else if (r === 'draft' && !this.drafting) {
       this.drafting = true; b.disabled = true; b.textContent = 'Drafting…';
       try {
@@ -3731,6 +3756,142 @@ const op = {
         rep.set(d); toast('Repertoire drafted. Open White or Black to review it.');
       } catch (err) { toast('Could not draft the repertoire. Try again.'); }
       this.drafting = false; this.renderReport();
+    }
+  },
+};
+
+/* ---------- lessons: an opening taught move by move ---------- */
+const lesCh = (L, line) => { if (line.name === L.name) return 'Main line'; let t = line.name.startsWith(L.name + ': ') ? line.name.slice(L.name.length + 2) : line.name; return t[0].toUpperCase() + t.slice(1); };
+// Enemy pieces (not pawns) the moved piece now attacks.
+function opTargets(fen, u) {
+  const c = new Chess(fen), m = opPlay(c, u); if (!m) return [];
+  const f = c.fen().split(' '); f[1] = m.color; f[3] = '-';
+  try { return new Chess(f.join(' ')).moves({ square: m.to, verbose: true }).filter(x => x.captured && x.captured !== 'p').map(x => x.to); } catch (e) { return []; }
+}
+const les = {
+  L: null, ch: 0, step: 0, quiz: false, wrong: 0, msg: null, timer: 0,
+  init() {
+    this.board = new Board($('les-bd'));
+    this.board.onMove = m => this.tryMove(m);
+    $('les-list').onclick = e => { const b = e.target.closest('[data-les]'); if (b) this.open(b.dataset.les); };
+    $('les-back').onclick = () => this.close();
+    $('les-nav').onclick = e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) this.act(b.dataset.a); };
+    $('les-chaps').onclick = e => { const b = e.target.closest('[data-ch]'); if (b) this.chapter(+b.dataset.ch); };
+    $('les-card').onclick = e => this.cardClick(e);
+    document.addEventListener('keydown', e => {
+      if (currentTab() !== 'openings' || op.view !== 'lessons' || !this.L || e.target.closest('input, textarea, select')) return;
+      const k = { ArrowLeft: 'prev', ArrowRight: 'next', ArrowUp: 'first' }[e.key];
+      if (k) { e.preventDefault(); this.act(k); }
+    });
+  },
+  done() { return pls.get('lesdone', {}); },
+  mark(id, v) { const d = this.done(); if ((d[id] || 0) < v) { d[id] = v; pls.set('lesdone', d); } },
+  line() { return opNotes().lines[this.L.chapters[this.ch]]; },
+  // the list of lessons
+  renderList() {
+    const d = this.done(), card = L => {
+      const n = L.chapters.length, q = L.chapters.filter(c => d[c] >= 2).length, seen = L.chapters.filter(c => d[c] >= 1).length;
+      return `<button type="button" class="lescardbtn" data-les="${L.id}"><span class="top"><span class="opking" aria-hidden="true"><svg viewBox="0 0 40 40"><use href="#${L.side}k"/></svg></span><span><b>${esc(L.name)}</b><br><span class="sub">${esc(L.tag)}</span></span></span>
+        <span class="lesmini"><i style="width:${Math.round(100 * q / n)}%"></i></span><span class="meta"><span>${plural(n, 'chapter')}</span><span>${q === n ? 'Learned' : q ? `${q} of ${n} learned` : seen ? 'Started' : 'Not started'}</span></span></button>`;
+    };
+    $('les-list').innerHTML = ['w', 'b'].map(c => `<section class="ssec"><h2>As ${opSide(c)}</h2><div class="lesgrid">${LESSONS.filter(L => L.side === c).map(card).join('')}</div></section>`).join('');
+  },
+  open(id, ch) {
+    this.L = LESSONS.find(L => L.id === id); if (!this.L) return;
+    const d = this.done();
+    this.ch = ch ?? Math.max(0, this.L.chapters.findIndex(c => (d[c] || 0) < 2));
+    this.step = 0; this.quiz = false; this.msg = null;
+    $('les-list').hidden = true; $('les-play').hidden = false;
+    this.show(); requestAnimationFrame(fitBoards);
+  },
+  close() { clearTimeout(this.timer); this.L = null; $('les-play').hidden = true; $('les-list').hidden = false; this.renderList(); },
+  chapter(i) { clearTimeout(this.timer); this.ch = i; this.step = 0; this.quiz = false; this.msg = null; this.wrong = 0; this.show(); },
+  fen(step = this.step) { const c = new Chess(), u = this.line().ucis; for (let i = 0; i < step; i++) opPlay(c, u[i]); return c.fen(); },
+  act(a) {
+    if (this.quiz && a !== 'first') return;
+    const n = this.line().ucis.length;
+    if (a === 'first') { clearTimeout(this.timer); this.quiz = false; this.step = 0; }
+    else if (a === 'prev') this.step = Math.max(0, this.step - 1);
+    else if (a === 'next') { if (this.step >= n) return this.ch < this.L.chapters.length - 1 ? this.chapter(this.ch + 1) : this.close(); this.step++; }
+    this.msg = null; this.show();
+  },
+  show() {
+    const Ln = this.line(), n = Ln.ucis.length, fen = this.fen(), side = this.L.side;
+    if (this.step >= n) this.mark(Ln.id, 1);
+    const u = this.step ? Ln.ucis[this.step - 1] : null;
+    const myTurn = fen.split(' ')[1] === side, movable = this.quiz && myTurn && this.step < n;
+    const arrow = this.quiz && this.wrong >= 2 && this.step < n ? [Ln.ucis[this.step].slice(0, 2), Ln.ucis[this.step].slice(2, 4)] : null;
+    this.board.set(fen, { orient: side, movable, last: u ? [u.slice(0, 2), u.slice(2, 4)] : null, arrow });
+    // the squares the move is about: the ones its explanation names, plus where it landed
+    if (u && !this.quiz) {
+      const prev = this.fen(this.step - 1), mine = (this.step - 1) % 2 === (side === 'w' ? 0 : 1);
+      const note = mine ? opNote(prev, u) : opTheirNote(prev, u);
+      const sqs = new Set([...(note.match(/\b[a-h][1-8]\b/g) || []), ...opTargets(prev, u)].filter(x => x !== u.slice(2, 4)));
+      this.board.marks.squares = sqs; this.board.render();
+    }
+    $('les-title').textContent = `${this.L.name} · ${lesCh(this.L, Ln)}`;
+    $('les-prog').style.width = Math.round(100 * this.step / n) + '%';
+    const d = this.done();
+    $('les-chaps').innerHTML = this.L.chapters.map((c, i) => `<button type="button" data-ch="${i}" class="${i === this.ch ? 'on' : ''}">${esc(lesCh(this.L, opNotes().lines[c]))}${d[c] >= 2 ? '<span class="ok">✓</span>' : ''}</button>`).join('');
+    const nav = (a, dis) => { $('les-nav').querySelector(`[data-a="${a}"]`).disabled = dis; };
+    nav('first', this.step === 0 && !this.quiz); nav('prev', this.step === 0 || this.quiz);
+    const nx = $('les-nav').querySelector('[data-a="next"]');
+    nx.hidden = this.quiz; nx.textContent = this.step === 0 ? 'Start ›' : this.step >= n ? (this.ch < this.L.chapters.length - 1 ? 'Next chapter ›' : 'Finish') : 'Next ›';
+    this.renderCard();
+  },
+  renderCard() {
+    const Ln = this.line(), n = Ln.ucis.length, side = this.L.side, h = [];
+    if (this.quiz) {
+      if (this.step >= n) h.push(`<div class="who">Quiz</div><div class="mv">Chapter learned</div><p>You played every move from memory.</p>`);
+      else {
+        const fen = this.fen(), myTurn = fen.split(' ')[1] === side;
+        h.push(`<div class="who">Quiz · move ${Math.floor(this.step / 2) + 1}</div><div class="mv">${myTurn ? 'Your move' : 'Their move…'}</div>`);
+        if (this.msg) h.push(`<p class="msg ${this.msg.k}">${esc(this.msg.t)}</p>`);
+        else if (myTurn) h.push(`<p>Play the ${esc(this.L.name)} move on the board.</p>`);
+      }
+      h.push(`<div class="btns"><button type="button" class="btn quiet sm" data-k="stopquiz">Stop the quiz</button>${this.step >= n ? '<button type="button" class="btn primary sm" data-k="nextch">' + (this.ch < this.L.chapters.length - 1 ? 'Next chapter' : 'Back to lessons') + '</button>' : ''}</div>`);
+    } else if (this.step === 0) {
+      h.push(`<div class="who">${this.ch === 0 ? `Lesson · as ${opSide(side)}` : `Chapter ${this.ch + 1} of ${this.L.chapters.length}`}</div><div class="mv">${esc(lesCh(this.L, Ln) === 'Main line' ? this.L.name : lesCh(this.L, Ln))}</div>`);
+      if (this.ch === 0) h.push(`<p>${esc(this.L.intro)}</p>`);
+      h.push(`<p class="dim">Step through with Next or the arrow keys. Each move comes with why it's played; blue dots mark the squares it's about.</p>`);
+    } else {
+      const ply = this.step - 1, prev = this.fen(ply), u = Ln.ucis[ply], c = new Chess(prev), m = opPlay(c, u), mine = m.color === side;
+      const note = mine ? opNote(prev, u) : (opTheirNote(prev, u) || opAutoNote(prev, u));
+      h.push(`<div class="who">${mine ? 'Your move' : 'Their move'}</div><div class="mv">${moveNo(ply)}${esc(m.san)}</div><p>${esc(note || (mine ? 'Part of the setup.' : `They play ${m.san}.`))}</p>`);
+      if (this.step >= n) h.push(`<div class="plan"><b>The plan from here</b><p>${esc(Ln.plan)}</p></div>
+        <div class="btns"><button type="button" class="btn primary sm" data-k="quiz">Quiz me on this</button><button type="button" class="btn quiet sm" data-k="adopt">Add to my lines</button><button type="button" class="btn quiet sm" data-k="coach">Play on with the coach</button></div>`);
+    }
+    $('les-card').innerHTML = h.join('');
+  },
+  cardClick(e) {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    const k = b.dataset.k, Ln = this.line();
+    if (k === 'quiz') { this.quiz = true; this.step = 0; this.wrong = 0; this.msg = null; this.show(); this.auto(); }
+    else if (k === 'stopquiz') { clearTimeout(this.timer); this.quiz = false; this.msg = null; this.show(); }
+    else if (k === 'nextch') { if (this.ch < this.L.chapters.length - 1) this.chapter(this.ch + 1); else this.close(); }
+    else if (k === 'adopt') { const c = new Chess(); for (const u of Ln.ucis) { if (c.turn() === this.L.side) rep.put(this.L.side, c.fen(), { u, mine: null, src: 'lib', ok: true }); opPlay(c, u); } toast(`${Ln.name} added to your lines`); }
+    else if (k === 'coach') op.open(this.L.side, Ln.ucis, null);
+  },
+  // quiz: their moves play themselves, yours you play from memory
+  auto() {
+    const Ln = this.line(), n = Ln.ucis.length;
+    if (!this.quiz || this.step >= n) return;
+    if (this.fen().split(' ')[1] !== this.L.side) { clearTimeout(this.timer); this.timer = setTimeout(() => { if (!this.quiz) return; this.step++; this.show(); if (this.step >= n) this.mark(Ln.id, 2); this.auto(); }, 550); }
+  },
+  tryMove(mv) {
+    const Ln = this.line(), want = Ln.ucis[this.step], fen = this.fen(), c = new Chess(fen), m = opPlay(c, mv.from + mv.to + (mv.promotion || ''));
+    if (!m) return this.board.render();
+    if (opUci(m) === want || (want && opUci(m).slice(0, 4) === want.slice(0, 4))) {
+      this.step++; this.wrong = 0;
+      const note = opNote(fen, want);
+      this.msg = { k: 'good', t: `${m.san}: right. ${note}` };
+      if (this.step >= Ln.ucis.length) this.mark(Ln.id, 2);
+      this.show(); this.auto();
+    } else {
+      this.wrong++;
+      const hint = (opNote(fen, want) || '').split(/(?<=\.)\s/)[0];
+      this.msg = { k: 'bad', t: this.wrong >= 2 ? `Not ${m.san}. The arrow shows the move.` : `Not ${m.san}.${hint ? ' Hint: ' + hint : ''}` };
+      this.show();
     }
   },
 };
@@ -4068,6 +4229,7 @@ function initImprove() {
 // Only significant, user-facing changes go here (new features or changes people will notice). Fixes and small
 // polish don't get an entry.
 const NEWS = [
+  { rel: '2026-12-10b', imp: 9, ic: 'book', t: 'Opening lessons', s: 'London, Caro-Kann and more, taught move by move with a quiz.', go: ['openings'] },
   { rel: '2026-12-10', imp: 10, ic: 'book', t: 'Openings coach', s: 'Your repertoire from your own games, and a coach on the board.', go: ['openings'] },
   { rel: '2026-12-08d', imp: 6, ic: 'label', t: 'Brilliant means brilliant', s: 'Only for a piece sacrifice that wins the queen or mates.', go: ['history'] },
   { rel: '2026-12-08', imp: 9, ic: 'book', t: 'Openings, up close', s: 'Tap an opening for your usual line, your slips and your games.', go: ['stats', 'sec-openings'] },
@@ -4414,7 +4576,7 @@ async function migrate() {
 
 /* ---------- boot ---------- */
 async function boot() {
-  window.kish = { st, ds, pz, dr, fol, gh, mai, snd, news, talk, hv, an, botGames, opv, op, rep, opSummary, opDraft, liEx, liAuth };   // handle for the browser console and tests
+  window.kish = { st, ds, pz, dr, fol, gh, mai, snd, news, talk, hv, an, botGames, opv, op, les, rep, opSummary, opDraft, liEx, liAuth };   // handle for the browser console and tests
   liAuth.finish();
   initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); op.init(); initStats(); initImprove(); initSettings(); su.init(); news.init();
   await idb.open();

@@ -1409,6 +1409,7 @@ function trainHome() {
     <div class="two">
       <button class="btn mid${d.done ? '' : ' locked'}" type="button" id="tr-rush">${BOLT}<b>Rush</b><em class="dsc">As many of your mistakes as you can solve in 3 minutes</em><span>${d.done ? `Best ${pls.get('rushbest', 0) || '–'}` : `${LOCK}after today's ${d.keys.length}`}</span></button>
       <button class="btn mid" type="button" id="tr-all"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><b>All mistakes</b><em class="dsc">Every position you got wrong, filtered by theme</em><span>${tot} positions</span></button>
+      <a class="btn mid wide" href="#openings" id="tr-open"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 6.8 4.6 3.5 5v13c3.3-.4 6.5 0 8.5 1.5 2-1.5 5.2-1.9 8.5-1.5V5c-3.3-.4-6.5 0-8.5 1.5zM12 6.5v13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg><b>Openings</b><em class="dsc">Your lines, where your openings go wrong, and a coach to fix them</em><span>${rep.get() ? plural(rep.size('w') + rep.size('b'), 'position') + ' prepared' : 'Build your repertoire'}</span></a>
     </div>
     <p class="locknote" id="tr-locknote" hidden>Rush unlocks after today's ${d.keys.length}. <a href="#train" data-go="dr">Play anyway</a></p>
     </div>
@@ -2837,6 +2838,903 @@ const fol = {
   },
 };
 
+/* ---------- Opening notes: hand-written coaching for the main lines of common openings ----------
+   Each line is the moves in order, with a note on the moves worth explaining ('' = no note). A note explains the
+   move it sits on, in plain words, from the point of view of the side playing it. `plan` is what to do once the
+   line ends. The coach looks notes up by position, so they also show up when a game reaches the same position
+   by another move order. Lines are checked for legality by tools/test_oplib.mjs. */
+const OPLIB = [
+  // ---------- London System (White) ----------
+  { id: 'london', name: 'London System', side: 'w', plan: 'Castle, then Ne5 and Qf3 or Qe2 and push on the kingside. If they play ...c5, keep the pawn on c3 and let them take on d4 first.', line: [
+    ['d4', 'Claim the centre with the pawn your queen already guards.'],
+    ['d5', ''],
+    ['Bf4', 'The London bishop: get it out now, before e3 shuts it in.'],
+    ['Nf6', ''],
+    ['e3', 'Supports d4 and opens the way for your other bishop.'],
+    ['e6', ''],
+    ['Nf3', 'Develops and covers e5, so their knight can\'t jump in there.'],
+    ['c5', 'They hit your d4 pawn, the usual plan against the London.'],
+    ['c3', 'The pawn triangle c3-d4-e3: d4 stays solid and their knights get no squares on b4 or d4.'],
+    ['Nc6', ''],
+    ['Nbd2', 'The knight goes to d2, not c3, so the c-pawn keeps its square. From d2 it can support e4 later.'],
+    ['Bd6', 'They offer to trade off your good bishop.'],
+    ['Bg3', 'Keep the bishop by stepping back. If they take, your h-pawn recaptures and the h-file opens toward their king.'],
+    ['O-O', ''],
+    ['Bd3', 'Aim the bishop at h7, then castle.'],
+  ] },
+  { id: 'london-qb6', name: 'London System: the ...Qb6 trick', side: 'w', plan: 'Finish developing with Nf3, Bd3 and castling. Their queen on b6 is a target for a later Nc4 or a4-a5.', line: [
+    ['d4', ''], ['d5', ''], ['Bf4', ''],
+    ['c5', ''],
+    ['e3', ''],
+    ['Qb6', 'Their queen hits b2: your bishop left c1, so the pawn is loose.'],
+    ['Nc3', 'Leave b2 on purpose. If Qxb2, Nb5 threatens Nc7+ forking king and rook, and your rook comes to b1 with tempo. Simpler if you don\'t like it: Qc1 guards b2.'],
+  ] },
+  { id: 'london-kid', name: 'London vs King\'s Indian setup', side: 'w', plan: 'Castle short and keep it simple: c3, Nbd2, and the e4 push when you are ready.', line: [
+    ['d4', ''], ['Nf6', ''],
+    ['Bf4', 'Same setup against everything: the bishop comes out first.'],
+    ['g6', 'They fianchetto. Their bishop on g7 will aim at your queenside.'],
+    ['e3', ''], ['Bg7', ''],
+    ['Nf3', ''], ['O-O', ''],
+    ['Be2', 'Against ...g6, Be2 is safer than Bd3: the bishop isn\'t a target for ...e5 forks.'],
+    ['d6', 'They prepare ...e5 to kick your bishop.'],
+    ['h3', 'Gives your bishop a safe home on h2 when ...Nh5 or ...e5 comes.'],
+  ] },
+  // ---------- Italian Game (White) ----------
+  { id: 'italian', name: 'Italian Game', side: 'w', plan: 'Castle, then Re1, Nbd2-f1-g3 and a slow kingside push. No need to hurry with d4.', line: [
+    ['e4', 'Take the centre and open lines for your queen and bishop.'],
+    ['e5', ''],
+    ['Nf3', 'Develop with a threat: their e5 pawn is attacked.'],
+    ['Nc6', 'Guards e5.'],
+    ['Bc4', 'The Italian bishop aims at f7, the weakest square in their camp.'],
+    ['Bc5', 'They mirror you.'],
+    ['c3', 'Prepares d4 later and takes d4 away from their knight.'],
+    ['Nf6', ''],
+    ['d3', 'Quiet and solid: guards e4 so you don\'t have to calculate gambits. The pianissimo.'],
+    ['d6', ''],
+    ['O-O', 'King safe first, then manoeuvre.'],
+    ['O-O', ''],
+    ['Re1', 'Backs up e4 and gets the rook into play.'],
+  ] },
+  { id: 'italian-2n', name: 'Italian: Two Knights', side: 'w', plan: 'Castle, Re1, then c3 and Nbd2. Keep the position calm and play around their mistakes.', line: [
+    ['e4', ''], ['e5', ''], ['Nf3', ''], ['Nc6', ''], ['Bc4', ''],
+    ['Nf6', 'The Two Knights: they hit e4 instead of copying you.'],
+    ['d3', 'Guard e4 calmly. Ng5 is the sharp try, but it needs a lot of theory.'],
+    ['Be7', ''],
+    ['O-O', ''], ['O-O', ''],
+    ['Re1', ''],
+  ] },
+  // ---------- Against 1.e4 e5 tricks (Black) ----------
+  { id: 'vs-qh5', name: 'Against the early Qh5', side: 'b', plan: 'Their queen will have to move again. Develop with tempo: ...Nf6 and ...Bg7 both gain time.', line: [
+    ['e4', ''],
+    ['e5', ''],
+    ['Qh5', 'Their queen comes out early, hitting e5 and eyeing f7.'],
+    ['Nc6', 'Guard e5 first. Never ...Nf6?? here: Qxe5+ wins a pawn with check.'],
+    ['Bc4', 'Now Qxf7 is mate unless you stop it.'],
+    ['g6', 'Kick the queen. It blocks the f7 attack for now.'],
+    ['Qf3', 'Back at f7 again, threatening Qxf7 mate.'],
+    ['Nf6', 'Block the f-file and develop. f7 is safe, and their queen is in the way of their own knight.'],
+  ] },
+  { id: 'vs-italian', name: 'Against the Italian', side: 'b', plan: 'Castle, then ...a6 and ...Ba7 to keep your bishop, and ...h6 so Ng5 never comes.', line: [
+    ['e4', ''], ['e5', ''], ['Nf3', ''], ['Nc6', ''], ['Bc4', ''],
+    ['Bc5', 'Copy them: your bishop aims at f2.'],
+    ['c3', ''],
+    ['Nf6', 'Hit e4 and get ready to castle.'],
+    ['d3', ''],
+    ['d6', 'Solid: supports e5 and opens your light bishop.'],
+    ['O-O', ''],
+    ['O-O', ''],
+  ] },
+  { id: 'vs-fried', name: 'Against Ng5 (Fried Liver ideas)', side: 'b', plan: 'You are a pawn down but ahead in development. Chase the bishop and knight with tempo, and castle.', line: [
+    ['e4', ''], ['e5', ''], ['Nf3', ''], ['Nc6', ''], ['Bc4', ''], ['Nf6', ''],
+    ['Ng5', 'Knight and bishop both hit f7.'],
+    ['d5', 'Block the bishop\'s line to f7.'],
+    ['exd5', ''],
+    ['Na5', 'Not ...Nxd5?: Nxf7 or Qf3 attacks f7 again and your king gets dragged out. Hit the bishop instead.'],
+    ['Bb5+', ''],
+    ['c6', ''],
+    ['dxc6', ''],
+    ['bxc6', 'Open lines and fast development are your payment for the pawn.'],
+  ] },
+  // ---------- Caro-Kann (Black) ----------
+  { id: 'caro', name: 'Caro-Kann', side: 'b', plan: 'Next: ...Ngf6, ...e6, ...Bd6 or ...Be7, castle. Your pawns on c6 and e6 make a wall their pieces can\'t break.', line: [
+    ['e4', ''],
+    ['c6', 'Gets ready for ...d5, and takes b5 and d5 away from their knights. No early attacks on f7 to worry about.'],
+    ['d4', ''],
+    ['d5', 'Hit their centre straight away: e4 is attacked.'],
+    ['Nc3', ''],
+    ['dxe4', 'Trade in the centre. Simple and safe.'],
+    ['Nxe4', ''],
+    ['Bf5', 'The key move: get the bishop out BEFORE ...e6 shuts it in, and hit their knight while you do it.'],
+    ['Ng3', 'They chase your bishop.'],
+    ['Bg6', 'Step back. On g6 the bishop is active and safe.'],
+    ['h4', 'They threaten h5, trapping the bishop.'],
+    ['h6', 'Make room: if h5, your bishop goes to h7.'],
+    ['Nf3', ''],
+    ['Nd7', 'Guards e5 so their knight can\'t jump in, and gets ready for ...Ngf6.'],
+  ] },
+  { id: 'caro-adv', name: 'Caro-Kann: Advance', side: 'b', plan: 'Hit d4 again and again: ...cxd4, ...Nge7-f5, ...Qb6. If unsure, add an attacker to d4.', line: [
+    ['e4', ''], ['c6', ''], ['d4', ''], ['d5', ''],
+    ['e5', 'They push past you and grab space.'],
+    ['Bf5', 'Same rule: bishop out first, before ...e6 locks it in.'],
+    ['Nf3', ''],
+    ['e6', 'Now ...e6. Your pawns on c6, d5 and e6 form a wall.'],
+    ['Be2', ''],
+    ['c5', 'Strike at their d4 pawn: your main plan in this line.'],
+    ['O-O', ''],
+    ['Nc6', 'Pile up on d4.'],
+  ] },
+  { id: 'caro-exch', name: 'Caro-Kann: Exchange', side: 'b', plan: 'Castle and use the half-open c-file: ...Rc8, ...Qc7. The bishop on g4 or f5 is your best piece.', line: [
+    ['e4', ''], ['c6', ''], ['d4', ''], ['d5', ''],
+    ['exd5', 'They trade at once.'],
+    ['cxd5', 'Take back with the c-pawn: you keep a pawn in the centre and get the c-file.'],
+    ['Bd3', 'Their bishop stops your ...Bf5.'],
+    ['Nc6', 'Pressure on d4.'],
+    ['c3', ''],
+    ['Nf6', ''],
+    ['Bf4', ''],
+    ['Bg4', 'Develop the light bishop outside the pawn chain, pinning their knight if it comes to f3.'],
+  ] },
+  { id: 'caro-bc4', name: 'Caro-Kann: early Bc4', side: 'b', plan: 'Develop with ...Nc6, ...e6, ...Bd6 and castle. The open c-file is yours.', line: [
+    ['e4', ''], ['c6', ''],
+    ['Bc4', 'They aim at f7 anyway.'],
+    ['d5', 'Hit the bishop and the centre at the same time.'],
+    ['exd5', ''],
+    ['cxd5', ''],
+    ['Bb3', ''],
+    ['Nf6', 'Develop and guard d5. f7 is covered by your king.'],
+  ] },
+  // ---------- Slav and the Slav-style setup (Black against d4, c4, Nf3) ----------
+  { id: 'slav', name: 'Slav', side: 'b', plan: 'Same shape as your Caro-Kann: pawns on c6, d5, e6, bishop outside on f5, then ...Nbd7 and castle.', line: [
+    ['d4', ''],
+    ['d5', 'Match their centre pawn.'],
+    ['c4', 'The Queen\'s Gambit: they offer a pawn to pull your d-pawn away.'],
+    ['c6', 'The Slav: support d5 with the c-pawn, so your light bishop stays free.'],
+    ['Nf3', ''],
+    ['Nf6', ''],
+    ['e3', 'They shut in their own dark bishop to protect c4.'],
+    ['Bf5', 'Bishop out before ...e6, just like the Caro-Kann.'],
+    ['Nc3', ''],
+    ['e6', 'Now close the wall: c6, d5, e6.'],
+    ['Nh4', 'They chase the bishop.'],
+    ['Bg6', 'Keep it. If they take, your h-pawn recaptures and the h-file opens for your rook.'],
+  ] },
+  { id: 'vs-london', name: 'Against the London', side: 'b', plan: 'Their queen has been chased around and you have ...c4 space. Next: ...e6, ...Bd6 to swap their London bishop, and castle.', line: [
+    ['d4', ''], ['d5', ''],
+    ['Bf4', 'The London bishop.'],
+    ['c5', 'Hit d4 right away: the best plan against the London.'],
+    ['e3', ''],
+    ['Nc6', 'More pressure on d4.'],
+    ['c3', ''],
+    ['Qb6', 'Your queen hits b2, which their bishop left unguarded.'],
+    ['Qb3', 'They offer a queen trade.'],
+    ['c4', 'Don\'t trade: kick the queen and grab space.'],
+    ['Qc2', ''],
+    ['Bf5', 'Kick it again, developing with tempo.'],
+  ] },
+  { id: 'vs-english', name: 'Against 1.c4 and 1.Nf3', side: 'b', plan: 'Same setup as always: ...c6, ...d5, ...Bf5 or ...Bg4, ...e6, ...Nbd7, castle.', line: [
+    ['Nf3', ''],
+    ['d5', 'Take the centre.'],
+    ['c4', ''],
+    ['c6', 'Your usual support pawn: d5 is solid and your bishop stays free.'],
+    ['e3', ''],
+    ['Nf6', ''],
+    ['Nc3', ''],
+    ['Bg4', 'Bishop out before ...e6, pinning their knight.'],
+  ] },
+  // ---------- Facing common Black replies as White ----------
+  { id: 'vs-scandi', name: 'Against the Scandinavian', side: 'w', plan: 'Develop with tempo on their queen: Bd2 and later Nd5 or Bc4. Castle and use your lead in development.', line: [
+    ['e4', ''],
+    ['d5', 'The Scandinavian: they hit e4 at once.'],
+    ['exd5', 'Take it.'],
+    ['Qxd5', 'Their queen comes out early.'],
+    ['Nc3', 'Develop with tempo: their queen has to move again.'],
+    ['Qa5', ''],
+    ['d4', ''],
+    ['Nf6', ''],
+    ['Nf3', ''],
+    ['c6', ''],
+    ['Bc4', ''],
+    ['Bf5', ''],
+    ['Bd2', 'Unpins the knight and gets ready to hit their queen with Nd5 or Nb5.'],
+  ] },
+  { id: 'vs-sicilian', name: 'Against the Sicilian: Alapin', side: 'w', plan: 'Build the big centre with d4, develop calmly and castle. Far less theory than the Open Sicilian.', line: [
+    ['e4', ''],
+    ['c5', 'The Sicilian.'],
+    ['c3', 'The Alapin: prepare d4 with pawn support, so you avoid tons of theory.'],
+    ['Nf6', 'They hit e4.'],
+    ['e5', 'Kick the knight.'],
+    ['Nd5', ''],
+    ['d4', 'Big centre.'],
+    ['cxd4', ''],
+    ['Nf3', 'Develop and take back on d4 next with the pawn.'],
+  ] },
+  { id: 'vs-sicilian-d5', name: 'Alapin: ...d5', side: 'w', plan: 'Develop around their queen: Be2, O-O, Be3, and the c-pawn keeps d4 solid.', line: [
+    ['e4', ''], ['c5', ''], ['c3', ''],
+    ['d5', 'They hit e4 straight away.'],
+    ['exd5', ''],
+    ['Qxd5', ''],
+    ['d4', 'Your centre pawn is solid: c3 guards it.'],
+    ['Nf6', ''],
+    ['Nf3', ''],
+    ['e6', ''],
+    ['Be2', 'Calm development, then castle.'],
+  ] },
+  { id: 'vs-french', name: 'Against the French: Advance', side: 'w', plan: 'Hold d4 with c3 and Nf3, castle, then use your space on the kingside.', line: [
+    ['e4', ''],
+    ['e6', 'The French.'],
+    ['d4', ''],
+    ['d5', ''],
+    ['e5', 'The Advance: grab space and lock their light bishop in.'],
+    ['c5', 'They hit your pawn chain at the base.'],
+    ['c3', 'Support d4 with a pawn.'],
+    ['Nc6', ''],
+    ['Nf3', ''],
+    ['Qb6', 'Their queen joins the attack on d4 and b2.'],
+    ['a3', 'Prepares b4 to grab space, and keeps their knight off b4.'],
+  ] },
+  { id: 'vs-pirc', name: 'Against the Pirc and Modern', side: 'w', plan: 'Castle long and push h4-h5 to open lines on their king.', line: [
+    ['e4', ''],
+    ['d6', ''],
+    ['d4', 'Take the whole centre: they let you.'],
+    ['Nf6', ''],
+    ['Nc3', ''],
+    ['g6', ''],
+    ['Be3', 'With Qd2 next: you plan Bh6 to trade off their best bishop.'],
+    ['Bg7', ''],
+    ['Qd2', ''],
+  ] },
+  { id: 'vs-petrov', name: 'Against the Petrov', side: 'w', plan: 'Develop, castle, and use your slightly freer pieces. Watch for traps on the e-file.', line: [
+    ['e4', ''], ['e5', ''], ['Nf3', ''],
+    ['Nf6', 'The Petrov: they counter-attack e4.'],
+    ['Nxe5', 'Take the pawn.'],
+    ['d6', 'Not ...Nxe4??: Qe2 wins material along the e-file. They kick your knight first.'],
+    ['Nf3', ''],
+    ['Nxe4', ''],
+    ['d4', ''],
+  ] },
+  { id: 'vs-stafford', name: 'Against the Stafford Gambit', side: 'w', plan: 'Keep it simple: Be2, O-O, Nc3. Their attack runs out and you are a pawn up.', line: [
+    ['e4', ''], ['e5', ''], ['Nf3', ''], ['Nf6', ''],
+    ['Nxe5', ''],
+    ['Nc6', 'The Stafford: a trappy gambit.'],
+    ['Nxc6', ''],
+    ['dxc6', ''],
+    ['d3', 'The safe move: guards e4 and blocks their bishop tricks. Avoid e5?! and Bc4?, which walk into their traps.'],
+    ['Bc5', ''],
+    ['Be2', 'Covers g4 and h5, the squares their pieces want.'],
+  ] },
+];
+
+// Openings the coach can suggest when one of yours keeps going wrong: what it fixes, in one line.
+const OPSWAP = {
+  caro: { name: 'Caro-Kann', side: 'b', vs: 'e4', why: 'Solid against 1.e4: no ...e5, so the early Qh5, Bc4 and Ng5 attacks on f7 have nothing to aim at.' },
+  slav: { name: 'Slav', side: 'b', vs: 'd4', why: 'The same pawn shape as the Caro-Kann against 1.d4: one plan for most of your Black games.' },
+  'vs-london': { name: '...c5 against the London', side: 'b', vs: 'd4', why: 'Hit d4 at once and chase their queen. The most direct answer to the London.' },
+  london: { name: 'London System', side: 'w', vs: '', why: 'The same setup against almost everything, so there is very little to memorise for blitz.' },
+  italian: { name: 'Italian Game (slow)', side: 'w', vs: 'e5', why: 'Calm and solid with d3: no gambits to calculate, just good squares for your pieces.' },
+};
+
+/* ---------- Openings coach ----------
+   A report on how your openings go (from your own games), a repertoire drafted from the moves you actually play,
+   and a free board with a coach beside it: hints, why one move beats another, and what your opponents usually
+   reply. Works for any profile; the Lichess opening database is an optional extra once you sign in. */
+const OPLY = 16;                       // repertoire depth: 8 moves each
+const opMine = out => out === 'win' ? 1 : out === 'draw' ? .5 : 0;
+const opPct = x => Math.round(100 * x) + '%';
+const opPlay = (c, u) => { try { return c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || undefined }); } catch (e) { return null; } };
+const opUci = m => m.from + m.to + (m.promotion || '');
+// Material for `col` minus the other side's.
+function opMat(fen, col) {
+  let s = 0;
+  for (const ch of fen.split(' ')[0]) { const v = C.VAL[ch.toLowerCase()]; if (!v) continue; s += (ch === ch.toUpperCase()) === (col === 'w') ? v : -v; }
+  return s;
+}
+// SAN of a list of uci moves from a position, numbered.
+function opSan(fen, ucis) {
+  const c = new Chess(fen), out = []; let ply = (+fen.split(' ')[5] - 1) * 2 + (fen.split(' ')[1] === 'b' ? 1 : 0);
+  for (const u of ucis) { const m = opPlay(c, u); if (!m) break; out.push((ply % 2 === 0 ? moveNo(ply) : out.length ? '' : moveNo(ply)) + m.san); ply++; }
+  return out.join(' ');
+}
+const opSan1 = (fen, u) => { const m = opPlay(new Chess(fen), u); return m ? m.san : u; };
+const opSide = col => col === 'w' ? 'White' : 'Black';
+// Family name, but name the system when the family is just "Queen's Pawn Game" and the like: London System,
+// Wayward Queen Attack, Jobava London…
+const OP_GENERIC = /^(Queen's Pawn Game|King's Pawn Game|Indian Defense|Zukertort Opening|Horwitz Defense|Van't Kruijs Opening|Mieses Opening|Englund Gambit Complex|Sicilian Defense: Bowdler Attack)$/;
+function opFam(name) {
+  const [fam, rest] = String(name || 'Unknown opening').split(':').map(x => x.trim());
+  if (OP_GENERIC.test(fam) && rest) { const v = rest.split(',')[0].trim(); if (!/^(Accelerated|Symmetrical|Normal|Main Line)/.test(v)) return v.replace(/ Variation$/, ''); }
+  return fam;
+}
+// A short message that slides up at the bottom and goes away by itself.
+function toast(msg) {
+  let el = $('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = msg; el.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2600);
+}
+
+/* ---------- hand-written notes, indexed by position ---------- */
+let OPN = null;
+function opNotes() {
+  if (OPN) return OPN;
+  OPN = { note: new Map(), plan: new Map(), lines: {} };
+  for (const o of OPLIB) {
+    const c = new Chess(), ucis = [];
+    for (const [san, note] of o.line) {
+      const before = c.fen(); let m; try { m = c.move(san); } catch (e) { break; }
+      const u = opUci(m); ucis.push(u);
+      // a note is written from the point of view of the side that plays the move: yours if the line is for
+      // that colour, otherwise it describes what your opponent is up to
+      const k = (m.color === o.side ? 'own|' : 'opp|') + posKey(before) + '|' + u;
+      if (note && !OPN.note.has(k)) OPN.note.set(k, { text: note, name: o.name });
+    }
+    OPN.plan.set(posKey(c.fen()), { text: o.plan, name: o.name });
+    OPN.lines[o.id] = { ...o, ucis };
+  }
+  return OPN;
+}
+
+/* ---------- your games, indexed by position (first 10 moves) ---------- */
+let OPI = null;
+function opIndex() {
+  const sig = st.pid + ':' + st.games.length;
+  if (OPI && OPI.sig === sig) return OPI;
+  OPI = { sig, w: new Map(), b: new Map() };
+  for (const g of st.games) {
+    const col = C.userColor(g, st.user); if (!col || !g.fens) continue;
+    const pts = opMine(C.gameOutcome(g, col)), idx = OPI[col];
+    for (let i = 0; i < Math.min(g.moves.length, OPLY + 4); i++) {
+      const k = posKey(g.fens[i]); let node = idx.get(k);
+      if (!node) { node = { n: 0, moves: new Map() }; idx.set(k, node); }
+      node.n++;
+      const m = g.moves[i], e = node.moves.get(m.uci) || { n: 0, pts: 0, san: m.san, games: [] };
+      e.n++; e.pts += pts; if (e.games.length < 30) e.games.push([g.id, i]);
+      node.moves.set(m.uci, e);
+    }
+  }
+  return OPI;
+}
+
+/* ---------- the optional Lichess opening database ---------- */
+const liAuth = {
+  CLIENT: 'kish-openings',
+  token() { return devGet('li-token', null); },
+  redirect() { return location.origin + location.pathname; },
+  async login() {
+    const b64 = a => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const verifier = b64(crypto.getRandomValues(new Uint8Array(48))), state = b64(crypto.getRandomValues(new Uint8Array(12)));
+    const challenge = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+    devSet('li-pkce', { verifier, state, back: location.hash || '#openings' });
+    const q = new URLSearchParams({ response_type: 'code', client_id: this.CLIENT, redirect_uri: this.redirect(), code_challenge_method: 'S256', code_challenge: challenge, state });
+    location.href = 'https://lichess.org/oauth?' + q;
+  },
+  // Coming back from Lichess with ?code=…: trade it for a token, then tidy the address bar.
+  async finish() {
+    const q = new URLSearchParams(location.search), code = q.get('code'), p = devGet('li-pkce', null);
+    if (!code || !p || q.get('state') !== p.state) return;
+    history.replaceState(null, '', this.redirect() + (p.back || ''));
+    devSet('li-pkce', null);
+    try {
+      const r = await fetch('https://lichess.org/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'authorization_code', code, code_verifier: p.verifier, redirect_uri: this.redirect(), client_id: this.CLIENT }) });
+      const j = await r.json();
+      if (j.access_token) { devSet('li-token', j.access_token); toast('Signed in to the Lichess opening database'); }
+      else toast('Lichess sign-in did not finish. Try again from Settings.');
+    } catch (e) { toast('Could not reach Lichess. Try again from Settings.'); }
+    fillSettings && currentTab() === 'settings' && fillSettings();
+  },
+  logout() {
+    const t = this.token(); devSet('li-token', null);
+    if (t) fetch('https://lichess.org/api/token', { method: 'DELETE', headers: { Authorization: 'Bearer ' + t } }).catch(() => {});
+  },
+};
+const liEx = {
+  cache: new Map(), down: false,
+  // Lichess rating range that matches yours (Chess.com ratings are converted first).
+  bands() {
+    let r = st.S && st.S.medianRating ? st.S.medianRating : 1500;
+    if (st.p && st.p.platform === 'chesscom') { const T = LI_CC; r = T[0][0] + (r - T[0][1]); for (let i = 1; i < T.length; i++) if (r >= T[i - 1][1]) r = T[i - 1][0] + (Math.min(r, T[i][1]) - T[i - 1][1]) * (T[i][0] - T[i - 1][0]) / (T[i][1] - T[i - 1][1]); }
+    const B = [1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
+    let i = 0; while (i < B.length - 1 && B[i + 1] <= r) i++;
+    return [B[Math.max(0, i - 1)], B[i], B[Math.min(B.length - 1, i + 1)]].filter((x, j, a) => a.indexOf(x) === j);
+  },
+  // { total, moves: [{ uci, san, n, score (for the side to move), share }] } or null.
+  async get(fen) {
+    const t = liAuth.token(); if (!t || this.down) return null;
+    const k = posKey(fen); if (this.cache.has(k)) return this.cache.get(k);
+    const p = this.cache.get('p:' + k); if (p) return p;
+    const q = new URLSearchParams({ variant: 'standard', fen, speeds: 'blitz,rapid', ratings: this.bands().join(','), moves: '8', topGames: '0', recentGames: '0' });
+    const pr = fetch('https://explorer.lichess.ovh/lichess?' + q, { headers: { Authorization: 'Bearer ' + t } }).then(async r => {
+      if (r.status === 401) { devSet('li-token', null); return null; }
+      if (!r.ok) return null;
+      const j = await r.json(), wtm = fen.split(' ')[1] === 'w';
+      const total = (j.moves || []).reduce((s, m) => s + m.white + m.draws + m.black, 0);
+      const out = { total, moves: (j.moves || []).map(m => { const n = m.white + m.draws + m.black; return { uci: m.uci, san: m.san, n, share: total ? n / total : 0, score: n ? ((wtm ? m.white : m.black) + m.draws / 2) / n : .5 }; }) };
+      this.cache.set(k, out); return out;
+    }).catch(() => null).finally(() => this.cache.delete('p:' + k));
+    this.cache.set('p:' + k, pr);
+    return pr;
+  },
+};
+
+/* ---------- the report ---------- */
+// What went wrong in one game, in a few words, and the move to open it at.
+function opHurt(g, col) {
+  const out = C.gameOutcome(g, col), n = g.moves.length, m0 = opMat(g.fens[0], col), name = p => C.PIECE_NAME[p].toLowerCase();
+  if (out === 'win') return { k: 'won', text: 'Won', ply: Math.min(n, 24) };
+  if (out === 'loss' && n < 40 && C.isMateEnd(g)) return { k: 'mated', text: `Mated on move ${Math.floor((n - 1) / 2) + 1}`, ply: n };
+  // material gone for good inside 15 moves: down 2+ and still down two moves later
+  for (let p = 1; p <= Math.min(30, n); p++) {
+    if (opMat(g.fens[p], col) - m0 > -2 || opMat(g.fens[Math.min(p + 2, n)], col) - m0 > -2) continue;
+    let lostPiece = null; for (let q = p - 1; q >= Math.max(0, p - 3); q--) { const m = g.moves[q]; if (m.color !== col && m.captured && m.captured !== 'p') { lostPiece = m.captured; break; } }
+    return { k: 'material', text: lostPiece ? `Lost a ${name(lostPiece)} on move ${Math.floor((p - 1) / 2) + 1}` : `Down material from move ${Math.floor((p - 1) / 2) + 1}`, ply: p };
+  }
+  const recs = st.analysis[g.id];
+  const bl = recs && recs.find(r => r.ply < 30 && (r.sev === 'blunder' || r.sev === 'mistake'));
+  if (bl) return { k: 'blunder', text: `${bl.sev === 'blunder' ? 'Blunder' : 'Mistake'} in the opening: ${moveNo(bl.ply)}${bl.san}`, ply: bl.ply + 1 };
+  const ev = st.evals[g.id];
+  if (ev && ev[24] && n > 24) { const e = ev[24], cp = e.mate != null ? (e.mate > 0 ? 800 : -800) : e.cp, mine = (col === 'w' ? cp : -cp) / 100; if (mine <= -1) return { k: 'worse', text: `Worse out of the opening (${MINUS}${Math.abs(mine).toFixed(1)} at move 12)`, ply: 24 }; }
+  if (out === 'draw') return { k: 'draw', text: 'Drawn', ply: Math.min(n, 24) };
+  return { k: 'later', text: n > 30 ? 'Lost later in the game' : 'Lost', ply: Math.min(n, 30) };
+}
+// A folded list of games, each with what went wrong; tapping one opens it in History at that moment.
+function opGamesHtml(items, label) {
+  if (!items.length) return '';
+  const rows = items.map(({ g, col, h }) => {
+    const opp = oppOf(g, col);
+    return `<button type="button" class="opg2" data-opg="${esc(g.id)}" data-ply="${h.ply}"><span class="stripe ${C.gameOutcome(g, col)}"></span><span class="who"><b>${esc(opp.name)}</b>${opp.elo ? ` <span class="dim">(${opp.elo})</span>` : ''} <span class="dim">· ${usDate(g.date)}</span></span><span class="hurt ${h.k}">${esc(h.text)}</span></button>`;
+  }).join('');
+  return `<details class="opgms"><summary>${label}</summary><div class="opglist">${rows}</div></details>`;
+}
+function opSummary() {
+  const nb = opNotes(); void nb;
+  const games = st.games.filter(g => C.userColor(g, st.user) && g.fens);
+  let tot = 0; for (const g of games) tot += opMine(C.gameOutcome(g, C.userColor(g, st.user)));
+  const avg = games.length ? tot / games.length : .5;
+  const groups = new Map(), attacks = [];
+  for (const g of games) {
+    const col = C.userColor(g, st.user), fam = opFam(g.opening), pts = opMine(C.gameOutcome(g, col));
+    // whose choice: the side whose move first reached a position named after this family
+    let chooser = null, at = -1;
+    if (book.pos) for (let i = 1; i < Math.min(g.fens.length, 24); i++) { const o = book.at(g.fens[i]); if (o && opFam(o.name) === fam) { chooser = g.moves[i - 1].color; at = i; break; } }
+    const key = col + '|' + fam;
+    const o = groups.get(key) || { key, col, fam, n: 0, pts: 0, mine: 0, ev: [], early: 0, games: [] };
+    o.n++; o.pts += pts; if (chooser === col) o.mine++; o.games.push({ g, at });
+    // how you come out of the opening: the engine's view at move 12
+    const ev = st.evals[g.id];
+    if (ev && ev[24] && g.moves.length > 24) { const e = ev[24], cp = e.mate != null ? (e.mate > 0 ? 800 : -800) : Math.max(-800, Math.min(800, e.cp)); o.ev.push(col === 'w' ? cp : -cp); }
+    // early disasters: lost inside 20 moves, or down 2+ points by move 15
+    const f15 = g.fens[Math.min(30, g.fens.length - 1)];
+    if ((pts === 0 && g.moves.length < 40) || opMat(f15, col) - opMat(g.fens[0], col) <= -2) o.early++;
+    groups.set(key, o);
+    // cheap early attacks: their queen out by their 5th move, or a knight jumping into your half by their 8th
+    for (let i = 0; i < Math.min(g.moves.length, 16); i++) {
+      const m = g.moves[i]; if (m.color === col) continue;
+      const rank = +m.to[1], deep = col === 'w' ? rank <= 4 : rank >= 5;
+      let kind = m.piece === 'q' && i < 10 ? 'queen' : null;
+      if (!kind && m.piece === 'n' && deep) {
+        const pos = new Chess(g.fens[i + 1]), flip = g.fens[i + 1].split(' '); flip[1] = m.color; flip[3] = '-';
+        try { const c2 = new Chess(flip.join(' ')); if (c2.moves({ square: m.to, verbose: true }).some(x => x.captured && (x.captured !== 'p' || 'cf'.includes(x.to[0])))) kind = 'knight'; } catch (e) { kind = null; }
+        void pos;
+      }
+      if (!kind) continue;
+      const j = Math.min(i + 7, g.fens.length - 1), lost = opMat(g.fens[j], col) - opMat(g.fens[i + 1], col) <= -2 || (pts === 0 && g.moves.length < 30);
+      attacks.push({ g, i, kind, lost, col, key: posKey(g.fens[i + 1]) });
+      break;
+    }
+  }
+  const list = [...groups.values()].filter(o => o.n >= 5).map(o => {
+    o.score = o.pts / o.n; o.ev12 = o.ev.length >= 3 ? o.ev.reduce((a, b) => a + b, 0) / o.ev.length / 100 : null;
+    o.yours = o.mine >= o.n / 2;
+    const low = o.score <= avg - .15, earlyBad = o.early / o.n >= .35;
+    o.verdict = low && ((o.ev12 != null && o.ev12 <= -.8) || earlyBad) ? 'hurt' : low && o.ev12 != null ? 'later' : low ? 'unclear' : o.score >= avg + .1 ? 'good' : 'ok';
+    return o;
+  });
+  // the attack you keep running into
+  const byPos = new Map(); for (const a of attacks) { const l = byPos.get(a.col + a.key) || []; l.push(a); byPos.set(a.col + a.key, l); }
+  const top = [...byPos.values()].sort((a, b) => b.length - a.length)[0] || null;
+  return { avg, n: games.length, list, attacks: { list: attacks, n: attacks.length, lost: attacks.filter(a => a.lost).length, queen: attacks.filter(a => a.kind === 'queen').length, top } };
+}
+
+// Openings worth trying instead, given what keeps going wrong.
+function opSwaps(R) {
+  const out = [], seen = new Set();
+  const add = id => { if (!seen.has(id) && OPSWAP[id]) { seen.add(id); out.push(id); } };
+  const hurt = R.list.filter(o => o.verdict === 'hurt' || o.verdict === 'unclear');
+  const e4e5 = R.list.filter(o => o.col === 'b' && /^(Italian|Ruy|Scotch|King's Gambit|Vienna|Philidor|Petrov|Four Knights|Three Knights|King's Pawn|Bishop's Opening|Ponziani)/.test(o.fam));
+  if ((e4e5.some(o => o.verdict === 'hurt') || (R.attacks.lost >= 3 && R.attacks.top && R.attacks.top[0].col === 'b'))) add('caro');
+  if (hurt.some(o => o.col === 'b' && /London/.test(o.fam))) add('vs-london');
+  if (hurt.some(o => o.col === 'b' && /Queen's (Pawn|Gambit)|Slav|Catalan|Colle/.test(o.fam))) add('slav');
+  if (hurt.some(o => o.col === 'w' && o.yours)) add('london');
+  return out;
+}
+
+/* ---------- the repertoire ---------- */
+const rep = {
+  get() { return pls.get('oprep', null); },
+  set(r) { pls.set('oprep', r); },
+  at(col, fen) { const r = this.get(); return r && r[col] ? r[col][posKey(fen)] || null : null; },
+  put(col, fen, e) { const r = this.get() || { w: {}, b: {}, ts: Date.now() }; r[col][posKey(fen)] = e; this.set(r); },
+  toReview(col) { const r = this.get(); return r ? Object.values(r[col] || {}).filter(e => !e.ok).length : 0; },
+  size(col) { const r = this.get(); return r ? Object.keys(r[col] || {}).length : 0; },
+  // Their usual replies in a position: from your games (3+ times), plus the database when you're signed in.
+  replies(col, fen, ex) {
+    const node = opIndex()[col].get(posKey(fen)), out = new Map();
+    if (node) for (const [u, e] of node.moves) out.set(u, { uci: u, san: e.san, n: e.n, pts: e.pts, share: null });
+    if (ex) for (const m of ex.moves) { const o = out.get(m.uci) || { uci: m.uci, san: m.san, n: 0, pts: 0 }; o.share = m.share; o.exScore = m.score; out.set(m.uci, o); }
+    return [...out.values()].sort((a, b) => (b.n - a.n) || ((b.share || 0) - (a.share || 0)));
+  },
+};
+function engX() {
+  if (st.engX) return Promise.resolve(st.engX);
+  if (!an.starting) an.starting = makeEngine().then(e => { st.engX = e; return e; });
+  return an.starting;
+}
+// How much worse `uci` is than the engine's best here, in win-chance points (0 = best). Uses the stored game
+// analysis when this position came up in an analysed game, otherwise a quick engine check.
+async function opDrop(col, fen, uci) {
+  const node = opIndex()[col].get(posKey(fen)), e = node && node.moves.get(uci);
+  if (e) for (const [gid, i] of e.games) {
+    const ev = st.evals[gid];
+    if (ev && ev[i] && ev[i + 1]) return { best: ev[i].best, drop: uci === ev[i].best ? 0 : Math.max(0, C.winPct(ev[i]) - (100 - C.winPct(ev[i + 1]))) };
+  }
+  const eng = await engX(); if (!eng) return { best: null, drop: 0 };
+  const r = await eng.check(fen, 12, uci);
+  return { best: r.best, drop: Math.max(0, 50 - C.winPct({ cp: -r.loss })) };
+}
+// Draft a repertoire from your games: keep the moves you play most unless they cost you, follow every reply
+// you've faced 3+ times (or that's common at your level, when signed in), 8 moves deep.
+async function opDraft(onStep) {
+  const idx = opIndex(), out = { w: {}, b: {}, ts: Date.now() };
+  let done = 0;
+  for (const col of ['w', 'b']) {
+    const seen = new Set();
+    const walk = async (fen, ply) => {
+      if (ply >= OPLY) return;
+      const k = posKey(fen); if (seen.has(k)) return; seen.add(k);
+      const node = idx[col].get(k), myTurn = fen.split(' ')[1] === col, c = new Chess(fen);
+      if (myTurn) {
+        const cands = node ? [...node.moves.entries()].sort((a, b) => b[1].n - a[1].n) : [];
+        let pick = null;
+        if (cands.length && cands[0][1].n >= 2) {
+          const [u, e] = cands[0], d = await opDrop(col, fen, u), sc = e.pts / e.n;
+          // another move of yours that scores clearly better for you, and that the engine is happy with
+          let alt = null;
+          for (const [u2, e2] of cands.slice(1)) if (e2.n >= 4 && e2.pts / e2.n >= sc + .25) { const d2 = await opDrop(col, fen, u2); if (d2.drop < 3) { alt = { u: u2, e: e2 }; break; } }
+          if (alt) pick = { u: alt.u, mine: u, src: 'changed', why: 'results', ok: false, sc: Math.round(100 * sc), sc2: Math.round(100 * alt.e.pts / alt.e.n) };
+          else if (d.best && d.best !== u && (d.drop >= 5 || (e.n >= 4 && sc <= .3 && d.drop >= 2.5))) pick = { u: d.best, mine: u, src: 'changed', why: 'engine', ok: false, drop: Math.round(d.drop) };
+          else pick = { u, mine: null, src: 'kept', ok: true };
+        } else if (ply > 0) {
+          // a position your opponents keep reaching that you have no habit in yet
+          const ex = await liEx.get(fen); let u = null;
+          if (ex && ex.moves.length) { for (const m of ex.moves.slice(0, 4).sort((a, b) => b.score - a.score)) { const d = await opDrop(col, fen, m.uci); if (d.drop < 4) { u = m.uci; break; } } }
+          if (!u) { const eng = await engX(); if (eng) u = (await eng.analyse(fen, 12)).best; }
+          if (u) pick = { u, mine: null, src: 'engine', ok: false };
+        }
+        onStep && onStep(++done);
+        if (!pick) return;
+        out[col][k] = pick;
+        if (opPlay(c, pick.u)) await walk(c.fen(), ply + 1);
+      } else {
+        const ex = ply < 6 ? await liEx.get(fen) : null;
+        const rs = rep.replies(col, fen, ex).filter(r => r.n >= 3 || (r.share != null && r.share >= .15)).slice(0, 4);
+        for (const r of rs) { const c2 = new Chess(fen); if (opPlay(c2, r.uci)) await walk(c2.fen(), ply + 1); }
+      }
+    };
+    await walk(START_FEN, 0);
+  }
+  return out;
+}
+
+/* ---------- auto notes for moves without a hand-written one ---------- */
+function opAutoNote(fen, uci) {
+  const c = new Chess(fen), m = opPlay(c, uci); if (!m) return '';
+  const name = p => C.PIECE_NAME[p].toLowerCase(), bits = [];
+  if (m.san.startsWith('O-O')) bits.push('Castles: your king gets safe and the rook joins in.');
+  else if (m.captured) bits.push(`Takes the ${name(m.captured)}${m.captured === 'p' ? '' : ' on ' + m.to}.`);
+  else if ((m.piece === 'n' || m.piece === 'b') && (m.from[1] === '1' || m.from[1] === '8')) bits.push(`Develops the ${name(m.piece)}.`);
+  else if (m.piece === 'p' && 'cde'.includes(m.to[0]) && m.from[0] === m.to[0]) bits.push('Claims space in the centre.');
+  // what it attacks now: an undefended piece, or one worth more than the attacker
+  const flip = c.fen().split(' '); flip[1] = m.color; flip[3] = '-';
+  let hit = null;
+  try { const c2 = new Chess(flip.join(' ')); for (const x of c2.moves({ square: m.to, verbose: true })) if (x.captured && x.captured !== 'p' && (C.VAL[x.captured] > C.VAL[m.piece] || !c.attackers(x.to, c.turn()).length)) { if (!hit || C.VAL[x.captured] > C.VAL[hit.captured]) hit = x; } } catch (e) { hit = null; }
+  if (hit) bits.push(`Attacks their ${name(hit.captured)} on ${hit.to}.`);
+  if (m.san.includes('+')) bits.push('With check.');
+  return bits.join(' ');
+}
+const opNote = (fen, uci) => { const n = opNotes().note.get('own|' + posKey(fen) + '|' + uci); return n ? n.text : opAutoNote(fen, uci); };
+const opWith = (fen, uci) => { const n = opNote(fen, uci); return n ? ': ' + esc(n) : '.'; };
+const opTheirNote = (fen, uci) => { const n = opNotes().note.get('opp|' + posKey(fen) + '|' + uci); return n ? n.text : ''; };
+
+/* ---------- the coach ---------- */
+const op = {
+  view: 'report', col: 'w', start: START_FEN, moves: [], idx: 0, hint: 0, verdict: null, guide: null, tok: 0, lines: [], drafting: false,
+  init() {
+    this.board = new Board($('op-bd'));
+    this.board.onMove = m => this.move(m);
+    $('op-tabs').onclick = e => { const b = e.target.closest('[data-v]'); if (b) this.setView(b.dataset.v); };
+    $('op-nav').onclick = e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) this.act(b.dataset.a); };
+    $('op-moves').onclick = e => { const b = e.target.closest('[data-i]'); if (b) this.goto(+b.dataset.i); };
+    $('op-coach').onclick = e => this.coachClick(e);
+    $('op-mylines').onclick = e => { const b = e.target.closest('[data-line]'); if (b) this.load({ col: this.col, moves: b.dataset.line.split(','), idx: 999 }); };
+    $('op-eng').checked = devGet('op-engine', false);
+    $('op-eng').onchange = e => { devSet('op-engine', e.target.checked); this.engine(); };
+    $('op-elines').onclick = e => { const b = e.target.closest('[data-l]'); if (b && this.lines[+b.dataset.l]) this.move({ from: this.lines[+b.dataset.l].pv[0].slice(0, 2), to: this.lines[+b.dataset.l].pv[0].slice(2, 4), promotion: this.lines[+b.dataset.l].pv[0][4] }); };
+    $('op-report').onclick = e => this.reportClick(e);
+    document.addEventListener('keydown', e => {
+      if (currentTab() !== 'openings' || this.view === 'report' || e.target.closest('input, textarea, select')) return;
+      const k = { ArrowLeft: 'prev', ArrowRight: 'next', ArrowUp: 'first', ArrowDown: 'last' }[e.key];
+      if (k) { e.preventDefault(); this.act(k); }
+    });
+    const cur = devGet('op-cur', null);
+    if (cur) { this.col = cur.col || 'w'; this.view = cur.view || 'report'; this.load(cur, true); }
+  },
+  onShow() { book.load().then(() => this.render()); this.render(); },
+  onHide() { this.tok++; if (st.engX) st.engX.stop(); },
+  setView(v) {
+    this.view = v;
+    if (v !== 'report' && v !== this.col) { this.col = v; this.guide = null; this.load({ col: v, moves: [], idx: 0 }, true); }
+    this.remember(); this.render();
+  },
+  remember() { devSet('op-cur', { view: this.view, col: this.col, moves: this.moves.map(m => m.uci), idx: this.idx }); },
+  fen(i = this.idx) { return i === 0 ? this.start : this.moves[i - 1].fen; },
+  load(b, quiet) {
+    if (b.col) this.col = b.col;
+    this.start = START_FEN; this.moves = [];
+    const c = new Chess();
+    for (const u of b.moves || []) { const before = c.fen(), m = opPlay(c, u); if (!m) break; this.moves.push({ san: m.san, uci: opUci(m), from: m.from, to: m.to, fen: c.fen(), before }); }
+    this.idx = Math.max(0, Math.min(this.moves.length, b.idx ?? this.moves.length));
+    if (b.guide !== undefined) this.guide = b.guide;
+    this.hint = 0; this.verdict = null;
+    if (!quiet) { this.view = this.col; this.remember(); this.render(); }
+  },
+  // open the board from somewhere else in the app
+  open(col, moves, guide) {
+    this.load({ col, moves: moves || [], idx: 999, guide: guide || null });
+    if (location.hash !== '#openings') location.hash = '#openings';
+  },
+  move(mv) {
+    const fen = this.fen(), c = new Chess(fen), m = opPlay(c, mv.from + mv.to + (mv.promotion || ''));
+    if (!m) return this.board.render();
+    const u = opUci(m);
+    if (this.moves[this.idx] && this.moves[this.idx].uci === u) this.idx++;
+    else { this.moves = this.moves.slice(0, this.idx); this.moves.push({ san: m.san, uci: u, from: m.from, to: m.to, fen: c.fen(), before: fen }); this.idx++; }
+    this.hint = 0;
+    this.verdict = m.color === this.col ? { fen, uci: u, san: m.san, ply: this.idx - 1, pending: true } : null;
+    this.remember(); this.show();
+    if (this.verdict) this.judge(this.verdict);
+  },
+  goto(i) { this.idx = Math.max(0, Math.min(this.moves.length, i)); this.hint = 0; this.verdict = null; this.remember(); this.show(); },
+  act(a) {
+    if (a === 'first') this.goto(0); else if (a === 'prev') this.goto(this.idx - 1);
+    else if (a === 'next') this.goto(this.idx + 1); else if (a === 'last') this.goto(this.moves.length);
+  },
+  // the move the coach wants here: your repertoire, else the line you're learning
+  target(fen) {
+    if (this.guide) { const L = opNotes().lines[this.guide]; if (L) { const c = new Chess(); for (const u of L.ucis) { if (posKey(c.fen()) === posKey(fen)) return { u, lib: L }; opPlay(c, u); } } }
+    const r = rep.at(this.col, fen); if (r) return { u: r.u, r };
+    return null;
+  },
+  // Rate the move you just played against your line and the engine.
+  async judge(v) {
+    const tok = ++this.tok, t = this.target(v.fen);
+    if (t && t.u === v.uci && (t.lib || (t.r && t.r.ok))) { v.pending = false; v.k = 'line'; this.renderCoach(); this.engine(); return; }
+    const eng = await engX(); if (tok !== this.tok) return;
+    if (!eng) { v.pending = false; v.k = 'unknown'; this.renderCoach(); return; }
+    eng.stop();
+    const mine = await opDrop(this.col, v.fen, v.uci); if (tok !== this.tok) return;
+    v.drop = mine.drop; v.best = mine.best;
+    v.k = t && t.u === v.uci ? 'line' : mine.drop >= C.SEVERITY.blunder ? 'blunder' : mine.drop >= C.SEVERITY.mistake ? 'mistake' : mine.drop >= C.SEVERITY.inaccuracy ? 'inaccuracy' : mine.drop < 2 ? 'excellent' : 'good';
+    if (v.uci === mine.best) v.k = t && t.u !== v.uci ? 'best' : v.k === 'line' ? 'line' : 'best';
+    if (t && t.u !== v.uci) { const tr = await opDrop(this.col, v.fen, t.u); if (tok !== this.tok) return; v.lineDrop = tr.drop; }
+    // what they can do now
+    if (v.drop >= C.SEVERITY.inaccuracy) { const c = new Chess(v.fen); opPlay(c, v.uci); const r = await eng.analyse(c.fen(), 12); if (tok !== this.tok) return; v.reply = r.best; v.replyFen = c.fen(); }
+    v.pending = false; this.renderCoach(); this.engine();
+  },
+  show() {
+    const fen = this.fen(), m = this.idx > 0 ? this.moves[this.idx - 1] : null, t = this.view !== 'report' && fen.split(' ')[1] === this.col ? this.target(fen) : null;
+    const arrow = this.hint >= 2 && t ? [t.u.slice(0, 2), t.u.slice(2, 4)] : null;
+    this.board.set(fen, { orient: this.col, movable: true, last: m ? [m.from, m.to] : null, arrow });
+    if (this.hint === 1 && t) { this.board.marks.squares = new Set([t.u.slice(0, 2)]); this.board.render(); }
+    const set = (a, dis) => { $('op-nav').querySelector(`[data-a="${a}"]`).disabled = dis; };
+    set('first', this.idx === 0); set('prev', this.idx === 0); set('next', this.idx >= this.moves.length); set('last', this.idx >= this.moves.length);
+    $('op-moves').innerHTML = this.moves.length ? this.moves.map((x, i) => `${i % 2 === 0 ? `<span class="n">${i / 2 + 1}.</span>` : ''}<button type="button" data-i="${i + 1}" class="${i + 1 === this.idx ? 'on' : ''}">${esc(x.san)}</button>`).join('') : '<span class="dim">Make a move for either side, or tap one of their usual replies.</span>';
+    let name = null; if (book.pos) for (let i = this.idx; i >= 1; i--) { const o = book.at(this.moves[i - 1].fen); if (o) { name = o.name; break; } }
+    $('op-open').textContent = name || (this.idx ? '' : 'Starting position');
+    this.renderCoach(); this.renderLines();
+    if (!this.verdict || !this.verdict.pending) this.engine();
+  },
+  // The engine card: off by default, so you think first.
+  async engine() {
+    const tok = this.tok, fen = this.fen();
+    if (!$('op-eng').checked || this.view === 'report') { $('op-elines').innerHTML = '<div class="note">Engine hidden. The coach still checks your moves.</div>'; return; }
+    const eng = await engX(); if (!eng || tok !== this.tok || fen !== this.fen()) return;
+    eng.stop(); this.lines = [];
+    $('op-elines').innerHTML = '<div class="note">Thinking…</div>';
+    eng.lines(fen, { multipv: 3, depth: 18, onInfo: ls => {
+      if (tok !== this.tok || fen !== this.fen()) { eng.stop(); return; }
+      this.lines = ls;
+      const stm = fen.split(' ')[1];
+      $('op-elines').innerHTML = ls.map((l, i) => {
+        const v = l.mate != null ? (l.mate > 0) === (stm === 'w') : (stm === 'w' ? l.cp : -l.cp) >= 0;
+        const s = l.mate != null ? '#' + Math.abs(l.mate) : ((stm === 'w' ? l.cp : -l.cp) >= 0 ? '+' : MINUS) + Math.abs((stm === 'w' ? l.cp : -l.cp) / 100).toFixed(2);
+        return `<button type="button" class="anline" data-l="${i}"><b class="${v ? 'w' : 'bk'}">${s}</b><span>${esc(opSan(fen, l.pv.slice(0, 8)))}</span></button>`;
+      }).join('');
+    } });
+  },
+  // ---------- coach panel ----------
+  renderCoach() {
+    const el = $('op-coach'); if (this.view === 'report') return;
+    const fen = this.fen(), myTurn = fen.split(' ')[1] === this.col, h = [];
+    const L = this.guide ? opNotes().lines[this.guide] : null;
+    if (L) h.push(`<div class="opguide"><span>Learning: <b>${esc(L.name)}</b></span><button type="button" class="btn quiet sm" data-c="adopt">Add to my lines</button><button type="button" class="opx" data-c="unguide" aria-label="Stop learning this line">×</button></div>`);
+    const v = this.verdict;
+    if (v && this.idx === v.ply + 1) h.push(this.verdictHtml(v));
+    if (myTurn) h.push(this.myTurnHtml(fen)); else h.push(this.theirTurnHtml(fen));
+    const plan = opNotes().plan.get(posKey(fen));
+    if (plan && this.idx >= 6) h.push(`<div class="opbox plan"><b>The plan from here</b><p>${esc(plan.text)}</p></div>`);
+    el.innerHTML = h.join('');
+  },
+  verdictHtml(v) {
+    if (v.pending) return `<div class="opverd"><span class="dim">Checking ${esc(v.san)}…</span></div>`;
+    const t = this.target(v.fen), tSan = t ? opSan1(v.fen, t.u) : null;
+    if (v.k === 'line') { const n = opNote(v.fen, v.uci); return `<div class="opverd ok">${lblIcon('book')}<div><b>${esc(v.san)}: ${t && t.lib ? `the ${esc(t.lib.name)} move` : 'that\'s your line'}.</b>${n ? `<p>${esc(n)}</p>` : ''}</div></div>`; }
+    const lab = v.k === 'unknown' ? '' : `${lblIcon(v.k)}`;
+    const word = { best: 'Best move', excellent: 'Excellent', good: 'Good', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder', unknown: 'Played' }[v.k];
+    const nm = opNote(v.fen, v.uci); let body = nm ? `<p>${esc(nm)}</p>` : '';
+    if (t) body += `<p>Your line here is <b>${esc(tSan)}</b>${v.lineDrop != null && v.lineDrop + 2 < v.drop ? ', which keeps more' : ''}${opWith(v.fen, t.u)}</p>`;
+    else if (v.best && v.best !== v.uci && v.drop >= 2) body += `<p>Better: <b>${esc(opSan1(v.fen, v.best))}</b>${opWith(v.fen, v.best)}</p>`;
+    if (v.reply) body += `<p class="dim">After ${esc(v.san)}, they can play <b>${esc(opSan1(v.replyFen, v.reply))}</b>.</p>`;
+    const btns = [];
+    if (t && (v.k === 'best' || v.k === 'excellent' || v.k === 'good')) btns.push(`<button type="button" class="btn quiet sm" data-c="save" data-u="${v.uci}" data-f="${esc(v.fen)}">Make ${esc(v.san)} my move</button>`);
+    if (!t && v.drop < C.SEVERITY.inaccuracy) btns.push(`<button type="button" class="btn quiet sm" data-c="save" data-u="${v.uci}" data-f="${esc(v.fen)}">Save ${esc(v.san)} as my move</button>`);
+    if (v.k !== 'best' && v.k !== 'excellent') btns.push(`<button type="button" class="btn quiet sm" data-c="back">Take it back</button>`);
+    return `<div class="opverd ${v.drop >= 5 ? 'bad' : 'meh'}">${lab}<div><b>${esc(v.san)}: ${word}</b>${body}${btns.length ? `<div class="btns">${btns.join('')}</div>` : ''}</div></div>`;
+  },
+  myTurnHtml(fen) {
+    const t = this.target(fen), node = opIndex()[this.col].get(posKey(fen)), h = [];
+    if (t && t.r && !t.r.ok) {
+      const u = opSan1(fen, t.u), mine = t.r.mine ? opSan1(fen, t.r.mine) : null;
+      h.push(`<div class="opbox review"><b>${mine ? 'Suggested change' : 'New position for you'}</b><p>${mine ? (t.r.why === 'results' ? `You usually play <b>${esc(mine)}</b> here and score ${t.r.sc}% with it. <b>${esc(u)}</b>, which you also play, scores ${t.r.sc2}% in your games. ${esc(opNote(fen, t.u))}` : `You usually play <b>${esc(mine)}</b> here, but it costs you${t.r.drop ? ` about ${t.r.drop}% of your winning chances` : ''}. Try <b>${esc(u)}</b>${opWith(fen, t.u)}`) : `Your opponents reach this often and you have no move saved. Suggested: <b>${esc(u)}</b>${opWith(fen, t.u)}`}</p>
+        <div class="btns"><button type="button" class="btn primary sm" data-c="accept" data-f="${esc(fen)}">Use ${esc(u)}</button>${mine ? `<button type="button" class="btn quiet sm" data-c="keep" data-f="${esc(fen)}">Keep ${esc(mine)}</button>` : ''}</div></div>`);
+    } else if (t) {
+      const u = opSan1(fen, t.u);
+      h.push(`<div class="opbox"><div class="ophd"><b>Your move</b><span class="opchip in">${t.lib ? 'In this line' : 'In your lines'}</span></div>
+        ${this.hint >= 2 ? `<p><b>${esc(u)}</b>${opWith(fen, t.u)}</p>` : this.hint === 1 ? '<p>The highlighted piece moves. Where to?</p>' : '<p>You have a move prepared here. Play it from memory, or ask for a hint.</p>'}
+        <div class="btns">${this.hint < 1 ? '<button type="button" class="btn quiet sm" data-c="hint">Hint</button>' : ''}${this.hint < 2 ? '<button type="button" class="btn quiet sm" data-c="reveal">Show the move</button>' : ''}</div></div>`);
+    } else {
+      const sg = this.sugg && this.sugg.fen === fen ? this.sugg : null;
+      h.push(`<div class="opbox"><div class="ophd"><b>Your move</b><span class="opchip out">Off your lines</span></div>${sg ? (sg.u ? `<p>Suggested: <b>${esc(opSan1(fen, sg.u))}</b>${opWith(fen, sg.u)}</p><div class="btns"><button type="button" class="btn primary sm" data-c="save" data-u="${sg.u}" data-f="${esc(fen)}">Save ${esc(opSan1(fen, sg.u))} as my move</button><button type="button" class="btn quiet sm" data-c="play" data-u="${sg.u}">Play it</button></div>` : '<p class="dim">Finding a good move…</p>') : `<p>Nothing saved here yet. Find a move yourself and the coach will rate it, or ask for a suggestion.</p><div class="btns"><button type="button" class="btn quiet sm" data-c="suggest">Suggest a move</button></div>`}</div>`);
+    }
+    if (node && node.moves.size) {
+      const rows = [...node.moves.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 4);
+      h.push(`<div class="opbox"><b class="sub">What you've played here</b><div class="opstat">${rows.map(([u, e]) => `<button type="button" data-c="play" data-u="${u}"><b>${esc(e.san)}</b><span>${plural(e.n, 'game')}</span><span class="sc ${e.pts / e.n >= .55 ? 'good' : e.pts / e.n <= .4 ? 'bad' : ''}">${opPct(e.pts / e.n)}</span></button>`).join('')}</div></div>`);
+    }
+    return h.join('');
+  },
+  theirTurnHtml(fen) {
+    const ex = liEx.cache.get(posKey(fen)) || null;
+    if (liAuth.token() && !ex) liEx.get(fen).then(r => { if (r && this.fen() === fen) this.renderCoach(); });
+    const rs = rep.replies(this.col, fen, ex).slice(0, 5);
+    // the line you're learning: its next move for them goes first
+    if (this.guide) { const L = opNotes().lines[this.guide]; if (L) { const c = new Chess(); for (const u of L.ucis) { if (posKey(c.fen()) === posKey(fen)) { const i = rs.findIndex(r => r.uci === u), r = i >= 0 ? rs.splice(i, 1)[0] : { uci: u, san: opSan1(fen, u), n: 0, pts: 0, share: null }; r.main = true; rs.unshift(r); break; } opPlay(c, u); } } }
+    if (!rs.length) return `<div class="opbox"><div class="ophd"><b>Their move</b></div><p>No games of yours reached this position. Play a move for them on the board to keep exploring.</p></div>`;
+    return `<div class="opbox"><div class="ophd"><b>Their usual replies</b>${ex ? '<span class="opchip">At your level</span>' : ''}</div><div class="opreps">${rs.map(r => {
+      const c = new Chess(fen); opPlay(c, r.uci); const ans = this.target(c.fen());
+      const freq = [r.main ? 'main line' : '', r.n ? `you've faced it ${r.n}×` : '', r.share != null ? opPct(r.share) + ' at your level' : ''].filter(Boolean).join(' · ');
+      return `<button type="button" data-c="play" data-u="${r.uci}"><b>${esc(r.san)}</b><span class="dim">${freq}</span><span class="ans">${ans ? 'Your answer: ' + esc(opSan1(c.fen(), ans.u)) : 'No answer yet'}</span>${opTheirNote(fen, r.uci) ? `<span class="why">${esc(opTheirNote(fen, r.uci))}</span>` : ''}${r.n >= 2 ? `<span class="sc ${r.pts / r.n >= .55 ? 'good' : r.pts / r.n <= .4 ? 'bad' : ''}">${opPct(r.pts / r.n)}</span>` : ''}</button>`;
+    }).join('')}</div></div>`;
+  },
+  coachClick(e) {
+    const b = e.target.closest('[data-c]'); if (!b) return;
+    const c = b.dataset.c, fen = this.fen();
+    if (c === 'suggest') {
+      // a hand-written line for your colour that passes through here first, else the engine's choice
+      let u = null;
+      for (const L of Object.values(opNotes().lines)) { if (L.side !== this.col) continue; const ch = new Chess(); for (const x of L.ucis) { if (posKey(ch.fen()) === posKey(fen)) { u = x; break; } opPlay(ch, x); } if (u) break; }
+      this.sugg = { fen, u };
+      if (!u) { this.renderCoach(); engX().then(eng => eng && eng.analyse(fen, 14)).then(r => { if (this.sugg && this.sugg.fen === fen) { this.sugg.u = r && r.best; this.renderCoach(); this.board.arrow = this.sugg.u ? [this.sugg.u.slice(0, 2), this.sugg.u.slice(2, 4)] : null; this.board.render(); } }); return; }
+      this.renderCoach(); this.board.arrow = [u.slice(0, 2), u.slice(2, 4)]; this.board.render(); return;
+    }
+    if (c === 'hint') { this.hint = 1; this.show(); }
+    else if (c === 'reveal') { this.hint = 2; this.show(); }
+    else if (c === 'play') { const u = b.dataset.u; this.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); }
+    else if (c === 'back') { this.moves = this.moves.slice(0, this.idx - 1); this.idx--; this.verdict = null; this.remember(); this.show(); }
+    else if (c === 'save') { rep.put(this.col, b.dataset.f, { u: b.dataset.u, mine: null, src: 'you', ok: true }); if (this.verdict) this.verdict.k = 'line'; this.sugg = null; this.show(); toast('Saved to your lines'); }
+    else if (c === 'accept') { const r = rep.at(this.col, b.dataset.f); rep.put(this.col, b.dataset.f, { ...r, ok: true, mine: null, src: 'you' }); this.show(); }
+    else if (c === 'keep') { const r = rep.at(this.col, b.dataset.f); rep.put(this.col, b.dataset.f, { u: r.mine, mine: null, src: 'you', ok: true }); this.show(); }
+    else if (c === 'unguide') { this.guide = null; this.remember(); this.renderCoach(); }
+    else if (c === 'adopt') {
+      const L = opNotes().lines[this.guide]; if (!L) return;
+      const ch = new Chess(); for (const u of L.ucis) { if (ch.turn() === this.col) rep.put(this.col, ch.fen(), { u, mine: null, src: 'lib', ok: true }); opPlay(ch, u); }
+      this.guide = null; toast(`${L.name} added to your lines`); this.show();
+    }
+    void fen;
+  },
+  // Your lines as a list: follow your moves, and every reply that leads somewhere you have a move for.
+  renderLines() {
+    const r = rep.get(), mine = r && r[this.col];
+    if (!mine || !Object.keys(mine).length) { $('op-mylines').innerHTML = `<p class="dim">No ${opSide(this.col)} lines yet. Build them from the report, or save moves as you go.</p>`; return; }
+    const leaves = [], seen = new Set();
+    const walk = (c, path, ply) => {
+      const k = posKey(c.fen()); if (seen.has(k) || ply >= OPLY + 2) { if (path.length) leaves.push(path); return; } seen.add(k);
+      if (c.turn() === this.col) { const e = mine[k]; if (!e) { if (path.length) leaves.push(path); return; } const c2 = new Chess(c.fen()); opPlay(c2, e.u); walk(c2, [...path, e.u], ply + 1); return; }
+      const nexts = rep.replies(this.col, c.fen(), null).filter(x => { const c2 = new Chess(c.fen()); opPlay(c2, x.uci); return mine[posKey(c2.fen())]; });
+      if (!nexts.length) { if (path.length) leaves.push(path); return; }
+      for (const x of nexts) { const c2 = new Chess(c.fen()); opPlay(c2, x.uci); walk(c2, [...path, x.uci], ply + 1); }
+    };
+    walk(new Chess(), [], 0);
+    const cur = this.moves.slice(0, this.idx).map(m => m.uci).join(',');
+    $('op-mylines').innerHTML = leaves.slice(0, 14).map(p => `<button type="button" data-line="${p.join(',')}" class="${p.join(',').startsWith(cur) && cur ? 'on' : ''}">${esc(opSan(START_FEN, p))}</button>`).join('') + (leaves.length > 14 ? `<p class="dim">${leaves.length - 14} more lines</p>` : '');
+  },
+  // ---------- page ----------
+  render() {
+    if (currentTab() !== 'openings') return;
+    document.querySelectorAll('#op-tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === this.view));
+    const board = this.view !== 'report';
+    $('op-report').hidden = board; $('op-board').hidden = !board;
+    if (board) { this.show(); requestAnimationFrame(fitBoards); }
+    else { this.tok++; if (st.engX) st.engX.stop(); this.renderReport(); }
+  },
+  renderReport() {
+    const el = $('op-report');
+    if (st.games.length < 10) { el.innerHTML = `<div class="empty"><strong>Not enough games yet</strong>The report needs about 10 games to say anything useful. Sync more, or open your White or Black board to start building lines.</div>`; return; }
+    if (!book.pos) { el.innerHTML = '<div class="empty"><strong>Loading openings…</strong></div>'; return; }
+    const R = opSummary(), r = rep.get(), h = [];
+    // repertoire
+    if (!r) h.push(`<section class="card oprep0"><div><h2>Your repertoire</h2><p>Kish can draft your lines from your ${st.games.length} games: the moves you play most, with better ones suggested where yours cost you, 8 moves deep. You review every change.</p></div>
+      <button type="button" class="btn primary" data-r="draft"${this.drafting ? ' disabled' : ''}>${this.drafting ? 'Drafting…' : 'Build it from my games'}</button></section>`);
+    else h.push(`<section class="card"><div class="ophd"><h2>Your repertoire</h2><button type="button" class="btn quiet sm" data-r="draft"${this.drafting ? ' disabled' : ''}>${this.drafting ? 'Redrafting…' : 'Redraft<span class="lg">&nbsp;from my games</span>'}</button></div><div class="opsides">${['w', 'b'].map(c => { const n = rep.size(c), rv = rep.toReview(c); return `<button type="button" class="opside" data-r="side" data-col="${c}"><span class="opking" aria-hidden="true"><svg viewBox="0 0 40 40"><use href="#${c}k"/></svg></span><span><b>Your ${opSide(c)}</b><span class="dim">${plural(n, 'position')} prepared</span></span>${rv ? `<span class="opchip warn">${rv} to review</span>` : '<span class="opchip in">Ready</span>'}</button>`; }).join('')}</div></section>`);
+    const row = o => {
+      const ev = o.ev12 == null ? '' : `<span class="${o.ev12 <= -.5 ? 'bad' : o.ev12 >= .5 ? 'good' : ''}">${o.ev12 >= 0 ? '+' : MINUS}${Math.abs(o.ev12).toFixed(1)} at move 12</span>`;
+      const say = { unclear: `Your results are poor here. Once more of these games are analysed, Kish can tell whether the opening itself is the cause.`, hurt: o.yours ? `You come out of the opening worse. Fix your line or switch to something steadier.` : `You come out of the opening worse against it. Learn a setup against it.`, later: `You come out of the opening fine${o.ev12 != null ? ` (${o.ev12 >= 0 ? '+' : MINUS}${Math.abs(o.ev12).toFixed(1)})` : ''}, so the opening isn't the problem: these games are lost later.`, good: 'Working well. Keep it.', ok: '' }[o.verdict];
+      const g = o.games.slice().sort((a, b) => b.g.ts - a.g.ts)[0], path = g ? g.g.moves.slice(0, Math.max(2, g.at > 0 ? g.at : 6)).map(m => m.uci).join(',') : '';
+      const items = o.games.slice().sort((a, b) => b.g.ts - a.g.ts).map(({ g: gm }) => ({ g: gm, col: o.col, h: opHurt(gm, o.col) }));
+      const lost = items.filter(x => x.h.k !== 'won' && x.h.k !== 'draw');
+      const kinds = {}; for (const x of lost) kinds[x.h.k] = (kinds[x.h.k] || 0) + 1;
+      const KIND = { mated: 'mated early', material: 'lost material early', blunder: 'opening blunder', worse: 'worse out of the opening', later: 'lost later' };
+      const sum = Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${KIND[k]}`).join(', ');
+      const list = o.verdict === 'good' ? '' : opGamesHtml(items, `See the ${plural(items.length, 'game')}${sum ? ` <span class="dim">· ${sum}</span>` : ''}`);
+      return `<div class="opgrp ${o.verdict}"><div class="ophd"><b>${esc(o.fam)}</b><span class="optag">${o.yours ? 'You play it' : 'They play it'} · as ${opSide(o.col)}</span></div>
+        <div class="opnums"><span>${plural(o.n, 'game')}</span><span class="${o.score <= R.avg - .15 ? 'bad' : o.score >= R.avg + .1 ? 'good' : ''}">${opPct(o.score)} (you usually score ${opPct(R.avg)})</span>${ev}${o.early ? `<span${o.early / o.n >= .35 ? ' class="bad"' : ''}>lost or down material early in ${o.early}</span>` : ''}</div>
+        ${say ? `<p>${say}</p>` : ''}
+        ${list}
+        ${o.verdict === 'hurt' || o.verdict === 'unclear' ? `<button type="button" class="btn quiet sm" data-r="open" data-col="${o.col}" data-path="${path}">Work on it</button>` : o.verdict === 'later' ? `<a class="btn quiet sm" href="#train">Train your mistakes</a>` : ''}</div>`;
+    };
+    const hurt = R.list.filter(o => o.verdict === 'hurt' || o.verdict === 'unclear').sort((a, b) => (a.verdict === 'unclear') - (b.verdict === 'unclear') || a.score - b.score), later = R.list.filter(o => o.verdict === 'later'), good = R.list.filter(o => o.verdict === 'good').sort((a, b) => b.score - a.score);
+    h.push(`<section class="ssec"><h2>Where you get hurt</h2>${hurt.length ? hurt.map(row).join('') : '<p class="dim">No opening drags your results down. Openings with fewer than 5 games aren\'t judged yet.</p>'}</section>`);
+    const A = R.attacks;
+    if (A.n >= 3) {
+      const t = A.top, a = t && t[0], seq = a ? opSan(a.g.fens[0], a.g.moves.slice(0, a.i + 1).map(m => m.uci)) : '';
+      h.push(`<section class="ssec"><h2>Early attacks</h2><div class="opgrp ${A.lost / A.n >= .4 ? 'hurt' : 'ok'}"><div class="opnums"><span>${plural(A.n, 'game')} with an early queen or knight raid</span><span class="${A.lost / A.n >= .4 ? 'bad' : ''}">${A.lost ? `it cost you material or the game in ${A.lost}` : 'you handled them all'}</span></div>
+        ${opGamesHtml(A.list.slice().sort((x, y) => y.g.ts - x.g.ts).map(a => ({ g: a.g, col: a.col, h: { k: a.lost ? 'material' : 'won', text: `${a.kind === 'queen' ? 'Queen out early' : 'Knight jump'} (${moveNo(a.i)}${a.g.moves[a.i].san}) · ${a.lost ? (C.gameOutcome(a.g, a.col) === 'loss' && a.g.moves.length < 30 ? 'lost the game' : 'cost you material') : 'handled'}`, ply: a.i + 1 } })), `See the ${plural(A.n, 'game')}`)}
+        ${t && t.length >= 2 ? `<p>Most often: <b>${esc(seq)}</b> (${plural(t.length, 'game')}).</p><button type="button" class="btn quiet sm" data-r="open" data-col="${a.col}" data-path="${a.g.moves.slice(0, a.i + 1).map(m => m.uci).join(',')}">See your answer</button>` : ''}</div></section>`);
+    }
+    const sw = opSwaps(R);
+    if (sw.length) h.push(`<section class="ssec"><h2>Worth trying</h2><div class="opswaps">${sw.map(id => { const s = OPSWAP[id], L = opNotes().lines[id]; return `<div class="opswap"><b>${esc(s.name)}</b><span class="optag">as ${opSide(s.side)}</span><p>${esc(s.why)}</p><button type="button" class="btn quiet sm" data-r="learn" data-id="${id}">Learn it</button></div>`; }).join('')}</div></section>`);
+    if (later.length) h.push(`<section class="ssec"><h2>Not the opening's fault</h2>${later.map(row).join('')}</section>`);
+    if (good.length) h.push(`<section class="ssec"><h2>Working well</h2>${good.map(row).join('')}</section>`);
+    el.innerHTML = h.join('');
+  },
+  async reportClick(e) {
+    const gb = e.target.closest('[data-opg]'); if (gb) return openGameAt(gb.dataset.opg, +gb.dataset.ply);
+    const b = e.target.closest('[data-r]'); if (!b) return;
+    const r = b.dataset.r;
+    if (r === 'side') this.setView(b.dataset.col);
+    else if (r === 'open') this.open(b.dataset.col, b.dataset.path ? b.dataset.path.split(',') : [], null);
+    else if (r === 'learn') { const L = opNotes().lines[b.dataset.id]; this.open(L.side, [], L.id); }
+    else if (r === 'draft' && !this.drafting) {
+      this.drafting = true; b.disabled = true; b.textContent = 'Drafting…';
+      try {
+        const old = rep.get(), d = await opDraft(n => { b.textContent = `Drafting… ${n} positions`; });
+        // keep moves you saved yourself
+        if (old) for (const c of ['w', 'b']) for (const [k, e] of Object.entries(old[c] || {})) if (e.src === 'you' || e.src === 'lib') d[c][k] = e;
+        rep.set(d); toast('Repertoire drafted. Open White or Black to review it.');
+      } catch (err) { toast('Could not draft the repertoire. Try again.'); }
+      this.drafting = false; this.renderReport();
+    }
+  },
+};
+
 /* ---------- Stats ---------- */
 function bars(rows, { hot = true } = {}) {
   const max = Math.max(...rows.map(r => r.value), 0.0001);
@@ -3056,7 +3954,11 @@ function opReport(o) {
     const ply = x == null || x < 0 ? g.fens.length - 1 : x + 1;
     return `<button type="button" class="opg" data-opg="${esc(g.id)}" data-ply="${ply}"><span class="stripe ${out}"></span><i class="cdot ${col}"></i><span class="who"><b>${esc(opp.name)}${opp.elo ? ` <span class="dim">(${opp.elo})</span>` : ''}</b><span class="dim">${esc(g.opening || o.name)}</span></span><span class="res ${out}">${out === 'win' ? 'Won' : out === 'loss' ? 'Lost' : out === 'draw' ? 'Draw' : '–'}</span><span class="dim when">${usDate(g.date)}</span></button>`;
   }).join('') + '</div>';
-  if (games.length > opv.shown) h += `<div class="btns" style="justify-content:center"><button class="btn quiet sm" type="button" data-opmore>Show more (${games.length - opv.shown} left)</button></div>`;
+  const btns = [];
+  if (games.length > opv.shown) btns.push(`<button class="btn quiet sm" type="button" data-opmore>Show more (${games.length - opv.shown} left)</button>`);
+  { const g = games[0], col = C.userColor(g, st.user), x = bookExit(g), n = x == null || x < 0 ? Math.min(g.moves.length, 12) : Math.min(x + 1, 16);
+    btns.push(`<button class="btn quiet sm" type="button" data-opcoach="${col}" data-path="${g.moves.slice(0, n).map(m => m.uci).join(',')}">Work on it with the coach</button>`); }
+  h += `<div class="btns" style="justify-content:center">${btns.join('')}</div>`;
   return h;
 }
 function statsOpenings() {
@@ -3091,6 +3993,7 @@ function initStats() {
     const p = e.target.closest('[data-practice]'); if (p) { setTrainMode('pz'); pz.setFilter(p.dataset.practice); return; }
     const rerender = () => { const y = window.scrollY; $('sec-openings').outerHTML = statsOpenings(); window.scrollTo(0, y); };
     const g = e.target.closest('[data-opg]'); if (g) return openGameAt(g.dataset.opg, +g.dataset.ply);
+    const oc = e.target.closest('[data-opcoach]'); if (oc) return op.open(oc.dataset.opcoach, oc.dataset.path.split(','));
     const sd = e.target.closest('[data-opside]'); if (sd) { opv.side = sd.dataset.opside; opv.open = null; opv.shown = 5; return rerender(); }
     if (e.target.closest('[data-opmore]')) { opv.shown += 10; return rerender(); }
     if (e.target.closest('[data-opall]')) { opv.all = !opv.all; return rerender(); }
@@ -3165,6 +4068,7 @@ function initImprove() {
 // Only significant, user-facing changes go here (new features or changes people will notice). Fixes and small
 // polish don't get an entry.
 const NEWS = [
+  { rel: '2026-12-10', imp: 10, ic: 'book', t: 'Openings coach', s: 'Your repertoire from your own games, and a coach on the board.', go: ['openings'] },
   { rel: '2026-12-08d', imp: 6, ic: 'label', t: 'Brilliant means brilliant', s: 'Only for a piece sacrifice that wins the queen or mates.', go: ['history'] },
   { rel: '2026-12-08', imp: 9, ic: 'book', t: 'Openings, up close', s: 'Tap an opening for your usual line, your slips and your games.', go: ['stats', 'sec-openings'] },
   { rel: '2026-12-08', imp: 8, ic: 'back', t: 'Look back mid-game', s: 'Arrows or tap a move to see earlier positions.', go: ['play'] },
@@ -3336,7 +4240,13 @@ const su = {
 };
 
 /* ---------- settings ---------- */
+function fillLichessDb() {
+  const on = !!liAuth.token();
+  $('s-li').textContent = on ? 'Signed in to Lichess' : 'Not signed in';
+  $('s-li-btn').textContent = on ? 'Sign out' : 'Sign in with Lichess';
+}
 function fillSettings() {
+  fillLichessDb();
   const p = st.p; if (!p) return;
   $('s-name').value = p.name;
   $('s-acct').innerHTML = `${esc(p.username)} on ${SY.PLATFORMS[p.platform].label} · <a href="${esc(SY.profileUrl(p.platform, p.username))}" target="_blank" rel="noopener">profile ↗</a>` +
@@ -3371,6 +4281,7 @@ function renderLook() {
   lookBoard.marks.arrows.clear(); lookBoard.marks.arrows.set('f3g5', ['f3', 'g5']); lookBoard.marks.arrows.set('d1c2', ['d1', 'b3']); lookBoard.render();
 }
 function initSettings() {
+  $('s-li-btn').onclick = () => { if (liAuth.token()) { liAuth.logout(); fillLichessDb(); } else liAuth.login(); };
   // Sound: on/off switch here, plus the shared speaker + volume control (also shown beside the boards).
   $('s-snd').onchange = () => { snd.setOn($('s-snd').checked); if ($('s-snd').checked) snd.play('move'); };
   $('s-sndtest').onclick = () => { snd.play('move'); setTimeout(() => snd.play('capture'), 350); setTimeout(() => snd.play('check'), 700); };
@@ -3416,7 +4327,7 @@ async function deleteProfile(pid) {
 }
 
 /* ---------- tabs ---------- */
-const TABS = ['train', 'play', 'history', 'analyse', 'stats', 'settings', 'setup'];
+const TABS = ['train', 'play', 'history', 'analyse', 'stats', 'settings', 'setup', 'openings'];
 function currentTab() {
   let h = location.hash.replace('#', '');
   if (h === 'ghost') h = 'play';
@@ -3445,7 +4356,7 @@ function fitBoards() {
     let size, stack;
     if (narrow) { size = Math.min(cw, byHeight); stack = true; }
     else {
-      const sideMin = tr.closest('#an-main') ? 330 : SIDE_MIN;   // Analyse's panel needs room for engine lines and moves
+      const sideMin = tr.closest('#an-main, #op-board') ? 330 : SIDE_MIN;   // Analyse's and the coach's panels need room
       const beside = Math.min(byHeight, cw - sideMin - GAP), under = Math.min(byHeight, cw);
       // Keep the side panel beside the board unless that squeezes the board below ~440px.
       stack = beside < 440 && under - beside > 80; size = stack ? under : beside;
@@ -3469,10 +4380,12 @@ function showBoard(el) {
 function showTab() {
   const tab = currentTab();
   for (const t of TABS) $('view-' + t).classList.toggle('on', t === tab);
-  document.querySelectorAll('header.top [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+  const navTab = tab === 'openings' ? 'train' : tab;   // the openings coach lives under Train
+  document.querySelectorAll('header.top [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === navTab));
   if (tab === 'setup') su.open();
   if (tab === 'settings') fillSettings();
   if (tab === 'analyse') an.onShow(); else an.onHide();
+  if (tab === 'openings') op.onShow(); else op.onHide();
   renderVisible();
   updateProgress();
 }
@@ -3501,8 +4414,9 @@ async function migrate() {
 
 /* ---------- boot ---------- */
 async function boot() {
-  window.kish = { st, ds, pz, dr, fol, gh, mai, snd, news, talk, hv, an, botGames, opv };   // handle for the browser console and tests
-  initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); initStats(); initImprove(); initSettings(); su.init(); news.init();
+  window.kish = { st, ds, pz, dr, fol, gh, mai, snd, news, talk, hv, an, botGames, opv, op, rep, opSummary, opDraft, liEx, liAuth };   // handle for the browser console and tests
+  liAuth.finish();
+  initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); op.init(); initStats(); initImprove(); initSettings(); su.init(); news.init();
   await idb.open();
   await migrate();
   st.profiles = ls.get('profiles', []);

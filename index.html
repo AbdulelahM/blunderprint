@@ -736,6 +736,118 @@ button.rhint.tap { border: 1px dashed rgba(230,200,74,.5); background: none; cur
 .heat div { border: .5px solid rgba(255,255,255,.07); position: relative; }
 .heat div i { position: absolute; inset: 0; background: var(--blunder); }
 .tblwrap { overflow-x: auto; }
+/* ---------- Openings coach ---------- */
+.ophead { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+.ophead h1 { margin: 0; }
+.ophead .seg { margin-left: auto; }
+#op-report { display: grid; gap: 18px; max-width: 860px; }
+#op-report .ssec { margin: 0; }
+#op-report .ssec > h2 { margin: 0 0 10px; }
+#op-report .card h2 { margin: 0; }
+.oprep0 { display: flex; gap: 16px; align-items: center; }
+.oprep0 p { margin: 6px 0 0; color: #c9c6bf; line-height: 1.5; }
+.oprep0 .btn { flex: none; }
+.ophd { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.opsides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.opside { display: flex; align-items: center; gap: 12px; text-align: left; background: var(--raise); border: 0; border-radius: 10px; padding: 12px 14px; color: inherit; font: inherit; cursor: pointer; }
+.opside:hover { background: #45423e; }
+.opside > span:not(.opchip):not(.opking) { display: grid; flex: 1; min-width: 0; }
+.opking { width: 36px; height: 36px; flex: none; border-radius: 8px; background: #2d2b28; display: grid; place-items: center; }
+.opking svg { width: 28px; height: 28px; }
+.opchip { font-size: 12px; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: var(--raise); color: #c9c6bf; white-space: nowrap; }
+.opside .opchip { background: #2d2b28; }
+.opchip.in { color: var(--good); }
+.opchip.out { color: var(--dim); }
+.opchip.warn { color: var(--warn); }
+.opgrp { background: var(--panel); border-radius: 12px; padding: 14px 16px; display: grid; gap: 8px; justify-items: start; border-left: 4px solid transparent; }
+.opgrp + .opgrp { margin-top: 8px; }
+.opgrp.hurt { border-left-color: var(--blunder); border-radius: 0 12px 12px 0; }
+.opgrp.good { border-left-color: var(--good); border-radius: 0 12px 12px 0; }
+.opgrp.later { border-left-color: #77746f; border-radius: 0 12px 12px 0; }
+.opgrp .ophd { width: 100%; }
+.opgrp b { font-size: 16px; }
+.optag { font-size: 13px; font-weight: 700; color: var(--dim); }
+.opgrp p, .opswap p { margin: 0; color: #c9c6bf; line-height: 1.5; font-size: 14px; }
+.opnums { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; font-weight: 700; color: #d6d4d0; font-variant-numeric: tabular-nums; }
+.opnums .bad, .opbox .sc.bad { color: var(--blunder); }
+.opnums .good, .opbox .sc.good { color: var(--good); }
+.opswaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.opswap { background: var(--panel); border-radius: 12px; padding: 14px 16px; display: grid; gap: 6px; justify-items: start; }
+.opswap b { font-size: 16px; }
+#op-board .side { align-content: start; }
+#op-board .stage-row { grid-template-columns: minmax(0, 1fr); }
+#op-board .navrow { margin-left: 0; }
+.opcoach { gap: 10px; }
+.opbox { display: grid; gap: 8px; }
+.opbox + .opbox { border-top: 1px solid var(--rule); padding-top: 10px; }
+.opbox p { margin: 0; color: #d6d4d0; line-height: 1.5; font-size: 14px; }
+.opbox b.sub { font-size: 13px; color: var(--dim); }
+.opbox.review { background: #33302b; border-radius: 10px; padding: 12px; border-top: 0; }
+.opbox.review > b { color: var(--warn); }
+.opbox.plan > b { font-size: 13px; color: var(--dim); }
+.opbox .btns { margin: 0; }
+.opverd { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; background: var(--raise); border-radius: 10px; padding: 10px 12px; }
+.opverd .lbi { width: 24px; height: 24px; }
+.opverd > div { display: grid; gap: 6px; }
+.opverd p { margin: 0; color: #d6d4d0; line-height: 1.5; font-size: 14px; }
+.opverd.ok { background: #2f3a27; }
+.opverd.bad { background: #3b2a27; }
+.opverd .btns { margin: 2px 0 0; }
+.opverd > span.dim { grid-column: 1 / -1; }
+.opstat, .opreps { display: grid; gap: 4px; }
+.opstat button, .opreps button { display: grid; grid-template-columns: minmax(48px, auto) minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; text-align: left; background: var(--raise); border: 0; border-radius: 8px; padding: 8px 10px; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.opstat button:hover, .opreps button:hover { background: #45423e; }
+.opstat b, .opreps b { font-size: 15px; }
+.opstat span, .opreps span { color: var(--dim); font-weight: 700; }
+.opreps .ans { grid-column: 2; color: #d6d4d0; }
+.opreps .why { grid-column: 1 / -1; font-weight: 600; color: #bdb9b1; line-height: 1.4; }
+.opreps .sc { grid-column: 3; grid-row: 1 / 3; }
+.opstat .sc, .opreps .sc { font-weight: 900; font-variant-numeric: tabular-nums; text-align: right; }
+.opguide { display: flex; align-items: center; gap: 8px; background: #2f3a27; border-radius: 10px; padding: 8px 8px 8px 12px; font-size: 14px; }
+.opguide span { flex: 1; min-width: 0; }
+.opguide .opx { background: none; border: 0; color: var(--dim); font-size: 20px; line-height: 1; padding: 2px 6px; cursor: pointer; }
+.opmoves { display: flex; flex-wrap: wrap; gap: 2px 4px; align-items: baseline; margin-top: 10px; font-size: 14px; font-weight: 700; min-height: 22px; }
+.opmoves .n { color: var(--dim); margin-left: 4px; }
+.opmoves button { background: none; border: 0; color: #d6d4d0; font: inherit; padding: 2px 5px; border-radius: 5px; cursor: pointer; }
+.opmoves button.on { background: var(--line); color: #fff; }
+.opmylines { display: grid; gap: 4px; }
+.opmylines button { text-align: left; background: none; border: 0; border-radius: 6px; padding: 6px 8px; color: #d6d4d0; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.opmylines button:hover { background: var(--raise); }
+.opmylines button.on { background: var(--raise); color: #fff; }
+.opmylines p { margin: 0; font-size: 13px; }
+#tr-home .two .wide { grid-column: 1 / -1; text-decoration: none; }
+.opgms { width: 100%; }
+.opgms summary { cursor: pointer; font-size: 14px; font-weight: 800; color: #d6d4d0; padding: 4px 0; list-style: none; }
+.opgms summary::-webkit-details-marker { display: none; }
+.opgms summary::before { content: '▸'; display: inline-block; width: 16px; color: var(--dim); transition: transform .15s; }
+.opgms[open] summary::before { transform: rotate(90deg); }
+.opgms summary .dim { font-weight: 700; }
+.opglist { display: grid; gap: 4px; margin-top: 6px; }
+.opg2 { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--raise); border: 0; border-radius: 8px; padding: 8px 12px 8px 0; color: inherit; font: inherit; font-size: 13px; cursor: pointer; overflow: hidden; }
+.opg2:hover { background: #45423e; }
+.opg2 .stripe { align-self: stretch; }
+.opg2 .who { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opg2 .hurt { font-weight: 800; text-align: right; }
+.opg2 .hurt.mated, .opg2 .hurt.material { color: var(--blunder); }
+.opg2 .hurt.blunder, .opg2 .hurt.worse { color: var(--mistake); }
+.opg2 .hurt.later, .opg2 .hurt.draw { color: #c9c6bf; }
+.opg2 .hurt.won { color: var(--good); }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; z-index: 50; background: #f3f2f0; color: #262522; font-weight: 800; font-size: 14px; padding: 10px 16px; border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.4); transition: opacity .2s, transform .2s; }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+@media (max-width: 760px) {
+  #toast { bottom: 96px; }
+  .ophead .seg { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
+  .ophead .back { display: none; }
+  #view-openings .lg { display: none; }
+  .oprep0 { flex-direction: column; align-items: stretch; }
+  .opsides { grid-template-columns: 1fr; }
+  .opgrp .ophd { flex-wrap: wrap; justify-content: flex-start; gap: 2px 10px; }
+  .opgrp .optag { width: 100%; }
+  .opg2 { grid-template-columns: 4px minmax(0, 1fr); row-gap: 2px; }
+  .opg2 .hurt { grid-column: 2; text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+
 .opside { margin: 0 0 10px; }
 .optbl .oprow { cursor: pointer; }
 .optbl .oprow:hover td { background: rgba(255,255,255,.035); }
@@ -1086,6 +1198,42 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
     </div>
   </section>
 
+  <!-- ============ OPENINGS ============ -->
+  <section class="view" id="view-openings">
+    <div class="ophead">
+      <a class="btn quiet back" href="#train">‹ Train</a>
+      <h1>Openings</h1>
+      <div class="seg" id="op-tabs" role="tablist"><button type="button" data-v="report">Report</button><button type="button" data-v="w"><span class="lg">Your&nbsp;</span>White</button><button type="button" data-v="b"><span class="lg">Your&nbsp;</span>Black</button></div>
+    </div>
+    <div id="op-report"></div>
+    <div id="op-board" hidden>
+      <div class="trainer">
+        <div class="boardcol">
+          <div class="anophead"><div class="anopen" id="op-open" aria-live="polite"></div></div>
+          <div class="stage-row"><div id="op-bd"></div></div>
+          <div class="navrow" id="op-nav">
+            <button class="btn quiet nb" type="button" data-a="first" aria-label="Go to the start">«</button>
+            <button class="btn quiet nb" type="button" data-a="prev" aria-label="One move back">‹</button>
+            <button class="btn quiet nb" type="button" data-a="next" aria-label="One move forward">›</button>
+            <button class="btn quiet nb" type="button" data-a="last" aria-label="Go to the last move">»</button>
+          </div>
+          <div class="opmoves" id="op-moves"></div>
+        </div>
+        <div class="side">
+          <div class="anpanel opcoach" id="op-coach" aria-live="polite"></div>
+          <div class="anpanel">
+            <div class="anrow"><b>Your lines</b></div>
+            <div class="opmylines" id="op-mylines"></div>
+          </div>
+          <div class="anpanel">
+            <div class="anrow"><b>Engine</b><span class="grow"></span><label class="tog" title="Show or hide the engine"><input type="checkbox" id="op-eng"><span></span></label></div>
+            <div class="anlines" id="op-elines"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- ============ HISTORY ============ -->
   <section class="view" id="view-history">
     <div id="h-list-view">
@@ -1169,6 +1317,11 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
         <div class="field"><label for="s-max">Games to keep</label><select id="s-max"><option value="100">Last 100</option><option value="300">Last 300</option><option value="500">Last 500</option><option value="1000">Last 1000</option></select></div>
         <div class="field"><label for="s-target">Games to analyse</label><select id="s-target"><option value="50">Newest 50</option><option value="100">Newest 100</option><option value="200">Newest 200</option><option value="100000">All of them</option></select></div>
         <div class="field"><label for="s-file">Add games from a file (.pgn)</label><input type="file" id="s-file" accept=".pgn,.txt,text/plain,application/x-chess-pgn"><span class="note" id="s-dl"></span></div>
+      </div>
+      <div class="card" style="display:grid;gap:10px">
+        <h2 style="margin:0">Opening database</h2>
+        <p class="note" style="margin:0">Optional. Sign in with any Lichess account and the openings coach also shows how players at your rating score with each move. Works for Chess.com profiles too. Kish only reads opening statistics.</p>
+        <div class="anrow"><span id="s-li" style="font-weight:800"></span><span class="grow"></span><button class="btn quiet" id="s-li-btn" type="button"></button></div>
       </div>
       <div class="card" style="display:grid;gap:12px">
         <h2 style="margin:0">Profiles on this device</h2>

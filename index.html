@@ -872,7 +872,8 @@ button.rhint.tap { border: 1px dashed rgba(230,200,74,.5); background: none; cur
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 @media (max-width: 760px) {
   #toast { bottom: 96px; }
-  .ophead .seg { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
+  .ophead .seg { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ophead .seg button { padding-left: 4px; padding-right: 4px; }
   .ophead .back { display: none; }
   #view-openings .lg { display: none; }
   .oprep0 { flex-direction: column; align-items: stretch; }

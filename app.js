@@ -666,7 +666,7 @@ const st = {
   target: 100, paused: false, running: false, epoch: 0, engA: null, engI: null, depth: 10, syncing: false,
   dirty: new Set(), trainMode: 'home', alerted: false,
 };
-const DEFAULTS = { max: 300, target: 100, tc: 'all', lastTs: 0, lastSync: 0 };
+const DEFAULTS = { max: 1000, target: 100, tc: 'all', lastTs: 0, lastSync: 0 };
 const newId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function saveProfiles() { ls.set('profiles', st.profiles); ls.set('active', st.pid); }
 
@@ -727,14 +727,14 @@ async function loadProfile(pid) {
   runAnalysis();
 }
 
-const GAMES_CACHE_V = 1;
+const GAMES_CACHE_V = 2;   // 2: dates shown in your own time zone
 // Merge freshly downloaded PGN text into the profile. Returns how many games were new.
 async function mergeGames(text) {
   const fresh = C.parsePgn(text).filter(g => C.userColor(g, st.user));
   const have = new Set(st.all.map(g => g.id));
   const added = fresh.filter(g => !have.has(g.id));
   if (!added.length && st.all.length) return 0;
-  const all = st.all.concat(added).sort((a, b) => b.ts - a.ts).slice(0, st.p.max || 300);
+  const all = st.all.concat(added).sort((a, b) => b.ts - a.ts).slice(0, st.p.max || 1000);
   st.all = all;
   await idb.set('pgn:' + st.pid, all.map(g => g.raw).join('\n\n'));
   await idb.set('games:' + st.pid, { v: GAMES_CACHE_V, user: st.user, games: all });
@@ -763,7 +763,7 @@ async function syncProfile({ full = false, onProgress } = {}) {
   try {
     const since = full ? 0 : (p.lastTs || 0);
     const text = await SY.fetchGames(p.platform, p.username, {
-      since, max: since ? 500 : (p.max || 300),
+      since, max: since ? 500 : (p.max || 1000),
       onProgress: n => { syncNote(`Downloading… ${n}`); if (onProgress) onProgress(n); },
     });
     if (st.pid !== pid || st.epoch !== epoch) return null;
@@ -803,7 +803,7 @@ function initHeader() {
     const b = e.target.closest('[data-pid]');
     menu.hidden = true;
     if (!b) return;
-    if (b.dataset.pid !== st.pid) { syncNote(''); showAlert(''); await loadProfile(b.dataset.pid); syncProfile().catch(() => {}); }
+    if (b.dataset.pid !== st.pid) { syncNote(''); showAlert(''); await loadProfile(b.dataset.pid); syncProfile({ full: !!st.p.refetch }).then(() => { if (st.p.refetch) { delete st.p.refetch; saveProfiles(); } }).catch(() => {}); }
   });
   $('sync-btn').onclick = () => syncProfile().catch(() => {});
   $('pause-btn').onclick = () => { st.paused = !st.paused; updateProgress(); if (!st.paused) runAnalysis(); };
@@ -4582,13 +4582,17 @@ async function boot() {
   await idb.open();
   await migrate();
   st.profiles = ls.get('profiles', []);
+  // Older profiles kept only the newest 100 or 300 games. Raise the limit and fetch the rest once.
+  let refetch = false;
+  for (const p of st.profiles) if ((p.max || 0) < DEFAULTS.max) { p.max = DEFAULTS.max; p.refetch = true; refetch = true; }
+  if (refetch) ls.set('profiles', st.profiles);
   const active = ls.get('active', null);
   if (st.profiles.length) {
     await loadProfile(st.profiles.some(p => p.id === active) ? active : st.profiles[0].id);
   } else { renderHeader(); refilter(); }
   showTab(); fitBoards();
   news.check();
-  if (st.p) syncProfile().catch(() => {});
+  if (st.p) syncProfile({ full: !!st.p.refetch }).then(() => { if (st.p.refetch) { delete st.p.refetch; saveProfiles(); } }).catch(() => {});
   // Let the first screen paint and settle before the engine (a large WebAssembly file) starts compiling.
   await new Promise(r => requestAnimationFrame(() => setTimeout(r, 700)));
   st.engA = await makeEngine();

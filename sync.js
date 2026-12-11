@@ -34,7 +34,7 @@ async function lichessUser(username) {
 
 async function lichessGames(username, { since = 0, max = 300, onProgress } = {}) {
   const q = new URLSearchParams({ max: String(max), perfType: 'bullet,blitz,rapid', clocks: 'true', opening: 'true', moves: 'true', tags: 'true' });
-  if (since) q.set('since', String(since + 1));
+  if (since) q.set('since', String(Math.max(0, since - 864e5)));   // a day of overlap; duplicates are dropped by id
   const res = await get(`https://lichess.org/api/games/user/${encodeURIComponent(username)}?${q}`, { headers: { Accept: 'application/x-chess-pgn' } });
   if (res.status === 404) throw new SyncError('notfound', 'not found');
   if (!res.ok) throw new SyncError('server', 'Lichess answered ' + res.status);
@@ -77,14 +77,17 @@ async function chesscomGames(username, { since = 0, max = 300, onProgress } = {}
   let months = 0;
   for (const url of archives) {
     const m = url.match(/(\d{4})\/(\d{2})$/);
-    if (m && sinceMonth >= 0 && (+m[1]) * 12 + (+m[2] - 1) < sinceMonth) break;
+    // The newest two months are always read in full and merged by game id, so a game the archive was late
+    // to list, or one a time filter would skip, still turns up on the next sync.
+    const recheck = months < 2;
+    if (!recheck && m && sinceMonth >= 0 && (+m[1]) * 12 + (+m[2] - 1) < sinceMonth) break;
     if (++months > 36) break;
     const r = await get(url);
     if (!r.ok) { if (r.status === 404) continue; throw new SyncError('server', 'Chess.com answered ' + r.status); }
     const games = ((await r.json()).games || []).slice().reverse();          // newest game first
     for (const g of games) {
       if (g.rules !== 'chess' || !CC_SPEEDS.has(g.time_class) || !g.pgn) continue;
-      if (since && g.end_time && g.end_time * 1000 <= since) continue;
+      if (since && !recheck && g.end_time && g.end_time * 1000 <= since) continue;
       out.push(g.pgn);
       if (out.length >= max) break;
     }

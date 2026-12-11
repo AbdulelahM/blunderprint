@@ -68,13 +68,16 @@ export function parseGame(str) {
   const date = (h.UTCDate || h.Date || '').replace(/\./g, '-'), time = h.UTCTime || h.StartTime || '';
   const dm = date.match(/^(\d{4})-(\d{2})-(\d{2})$/), tm = time.match(/^(\d{1,2}):(\d{2}):(\d{2})/);
   const ts = dm ? Date.UTC(+dm[1], +dm[2] - 1, +dm[3], tm ? +tm[1] : 0, tm ? +tm[2] : 0, tm ? +tm[3] : 0) : 0;
+  // show the date where you are, not in UTC (an evening game in New York is already "tomorrow" in UTC)
+  const ld = ts && tm ? new Date(ts) : null;
+  const localDate = ld ? `${ld.getFullYear()}-${String(ld.getMonth() + 1).padStart(2, '0')}-${String(ld.getDate()).padStart(2, '0')}` : date;
   let opening = h.Opening || '';
   if (!opening && h.ECOUrl) opening = ccOpening(h.ECOUrl);
   const base = tc ? +tc[1] : null, inc = tc ? +(tc[2] || 0) : 0;
   return {
     id, raw: str, platform: isCC ? 'chesscom' : 'lichess', ts, site: /^https?:/.test(site) ? site : '',
     white: h.White || '?', black: h.Black || '?', result: h.Result || '*',
-    date, time,
+    date: localDate, time,
     whiteElo: parseInt(h.WhiteElo) || null, blackElo: parseInt(h.BlackElo) || null,
     base, inc, tcLabel: tc ? tcLabel(base, inc) : (h.TimeControl || '?'), speed: tc ? speedOf(base, inc) : 'other',
     opening, eco: h.ECO || '', termination: h.Termination || '',

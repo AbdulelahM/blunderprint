@@ -718,6 +718,13 @@ async function loadProfile(pid) {
     idb.set('games:' + pid, { v: GAMES_CACHE_V, user: st.user, games: st.all });
   }
   st.evals = (await idb.get('evals:' + pid)) || {};
+  // Chess.com games used to get ids from a run of digits in their link, which some games shared. Keep the
+  // analysis of games whose old id was theirs alone; the rest get analysed again.
+  if (st.all.some(g => g.legacyId && g.legacyId !== g.id && st.evals[g.legacyId])) {
+    const n = {}; for (const g of st.all) if (g.legacyId) n[g.legacyId] = (n[g.legacyId] || 0) + 1;
+    for (const g of st.all) if (g.legacyId && g.legacyId !== g.id && n[g.legacyId] === 1 && st.evals[g.legacyId] && !st.evals[g.id]) { st.evals[g.id] = st.evals[g.legacyId]; delete st.evals[g.legacyId]; }
+    idb.set('evals:' + pid, st.evals);
+  }
   st.prog = pls.get('prog', {});
   renderHeader();
   refilter();
@@ -727,7 +734,7 @@ async function loadProfile(pid) {
   runAnalysis();
 }
 
-const GAMES_CACHE_V = 2;   // 2: dates shown in your own time zone
+const GAMES_CACHE_V = 3;   // 2: dates in your own time zone; 3: new Chess.com game ids
 // Merge freshly downloaded PGN text into the profile. Returns how many games were new.
 async function mergeGames(text) {
   const fresh = C.parsePgn(text).filter(g => C.userColor(g, st.user));
@@ -4585,6 +4592,8 @@ async function boot() {
   // Older profiles kept only the newest 100 or 300 games. Raise the limit and fetch the rest once.
   let refetch = false;
   for (const p of st.profiles) if ((p.max || 0) < DEFAULTS.max) { p.max = DEFAULTS.max; p.refetch = true; refetch = true; }
+  // Chess.com games that shared an id with another game were never kept: fetch everything once more.
+  if (!ls.get('ccid-fix', false)) { for (const p of st.profiles) if (p.platform === 'chesscom') { p.refetch = true; refetch = true; } ls.set('ccid-fix', true); }
   if (refetch) ls.set('profiles', st.profiles);
   const active = ls.get('active', null);
   if (st.profiles.length) {

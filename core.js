@@ -63,7 +63,12 @@ export function parseGame(str) {
   const tc = (h.TimeControl || '').match(/^(\d+)(?:\+(\d+))?$/);
   const isCC = /chess\.com/i.test(h.Site || '') || /chess\.com/i.test(h.Link || '');
   const site = isCC ? (h.Link || '') : (h.Site || h.GameId || '');
-  const id = isCC ? ('cc' + ((site.match(/(\d{5,})/) || [])[1] || [h.UTCDate || h.Date, h.UTCTime || h.StartTime, h.White, h.Black].join('_')))
+  // Chess.com game links used to end in a number and now end in a long id (…/game/live/ad7ba585-f501-…):
+  // the game's id is that whole last part of the link. (Picking out a run of digits made different games
+  // share an id, and all but one of them went missing.)
+  const ccKey = (site.match(/\/game\/(?:live|daily)\/([0-9a-f-]{5,})/i) || site.match(/\/(\d{5,})(?:[?#]|$)/) || [])[1];
+  const legacyId = isCC ? 'cc' + ((site.match(/(\d{5,})/) || [])[1] || '') : null;
+  const id = isCC ? ('cc' + (ccKey || [h.UTCDate || h.Date, h.UTCTime || h.StartTime, h.White, h.Black].join('_')))
     : ((site.match(/lichess\.org\/(\w{8})/) || [])[1] || [h.UTCDate || h.Date, h.UTCTime, h.White, h.Black].join('_'));
   const date = (h.UTCDate || h.Date || '').replace(/\./g, '-'), time = h.UTCTime || h.StartTime || '';
   const dm = date.match(/^(\d{4})-(\d{2})-(\d{2})$/), tm = time.match(/^(\d{1,2}):(\d{2}):(\d{2})/);
@@ -75,7 +80,7 @@ export function parseGame(str) {
   if (!opening && h.ECOUrl) opening = ccOpening(h.ECOUrl);
   const base = tc ? +tc[1] : null, inc = tc ? +(tc[2] || 0) : 0;
   return {
-    id, raw: str, platform: isCC ? 'chesscom' : 'lichess', ts, site: /^https?:/.test(site) ? site : '',
+    id, legacyId, raw: str, platform: isCC ? 'chesscom' : 'lichess', ts, site: /^https?:/.test(site) ? site : '',
     white: h.White || '?', black: h.Black || '?', result: h.Result || '*',
     date: localDate, time,
     whiteElo: parseInt(h.WhiteElo) || null, blackElo: parseInt(h.BlackElo) || null,

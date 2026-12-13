@@ -1416,7 +1416,8 @@ function trainHome() {
     <div class="two">
       <button class="btn mid${d.done ? '' : ' locked'}" type="button" id="tr-rush">${BOLT}<b>Rush</b><em class="dsc">As many of your mistakes as you can solve in 3 minutes</em><span>${d.done ? `Best ${pls.get('rushbest', 0) || '–'}` : `${LOCK}after today's ${d.keys.length}`}</span></button>
       <button class="btn mid" type="button" id="tr-all"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><b>All mistakes</b><em class="dsc">Every position you got wrong, filtered by theme</em><span>${tot} positions</span></button>
-      <a class="btn mid wide" href="#openings" id="tr-open"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 6.8 4.6 3.5 5v13c3.3-.4 6.5 0 8.5 1.5 2-1.5 5.2-1.9 8.5-1.5V5c-3.3-.4-6.5 0-8.5 1.5zM12 6.5v13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg><b>Openings</b><em class="dsc">Your lines, where your openings go wrong, and a coach to fix them</em><span>${rep.get() ? plural(rep.size('w') + rep.size('b'), 'position') + ' prepared' : 'Build your repertoire'}</span></a>
+      <a class="btn mid" href="#puzzles" id="tr-puz"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6V5a2 2 0 1 1 4 0v1h4v4h1a2 2 0 1 1 0 4h-1v4h-4v-1a2 2 0 1 0-4 0v1H6v-4h1a2 2 0 1 0 0-4H6V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><b>Puzzles</b><em class="dsc">New puzzles by theme, picked from what your games need</em><span>${esc(pzHomeLine())}</span></a>
+      <a class="btn mid" href="#openings" id="tr-open"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 6.8 4.6 3.5 5v13c3.3-.4 6.5 0 8.5 1.5 2-1.5 5.2-1.9 8.5-1.5V5c-3.3-.4-6.5 0-8.5 1.5zM12 6.5v13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg><b>Openings</b><em class="dsc">Your lines, where your openings go wrong, and a coach to fix them</em><span>${rep.get() ? plural(rep.size('w') + rep.size('b'), 'position') + ' prepared' : 'Build your repertoire'}</span></a>
     </div>
     <p class="locknote" id="tr-locknote" hidden>Rush unlocks after today's ${d.keys.length}. <a href="#train" data-go="dr">Play anyway</a></p>
     </div>
@@ -4170,6 +4171,433 @@ function initStats() {
 }
 
 
+/* ---------- Puzzles: themed puzzles from the Lichess puzzle database, picked from your weak spots ----------
+   The packs (site/pz1/<theme>.json, ~1,500 middlegame puzzles each, rated 1200–2600) load the first time a theme
+   is opened and are then kept offline by the service worker.
+   What you need is worked out from your last 100 analysed games (pzScan):
+     1. moments: chances you had (their move was a mistake and a tactic was there) and tactics you walked into
+     2. each moment is re-checked deeper than the background analysis
+     3. the winning line is named (fork, deflection, ...) with motifs.js, which follows Lichess's own tagging rules
+     4. each theme gets a miss rate (missed / chances), plus the tactics you walked into, weighted lower
+     5. as you solve, a theme whose puzzle rating lags your overall one moves up */
+const PZ_DIR = 'pz1/';
+const PZT = {
+  fork: { n: 'Fork', g: 'tac', idea: 'One piece attacks two things at once, and only one can be saved.', look: 'Look for a square where one piece hits the king, the queen or a loose piece twice.' },
+  pin: { n: 'Pin', g: 'tac', idea: 'A piece can\'t move without exposing its king or something bigger behind it.', look: 'Pile up on the pinned piece, or use the fact that it no longer guards anything.' },
+  skewer: { n: 'Skewer', g: 'tac', idea: 'Hit the big piece first; when it steps aside, take what was behind it.', look: 'Line up a bishop, rook or queen with the king or queen in front and a piece behind.' },
+  discovered: { n: 'Discovered attack', g: 'tac', idea: 'Move one piece out of the way and the piece behind it attacks.', look: 'Find your bishop, rook or queen hidden behind your own piece, then move that piece with a threat of its own.' },
+  xray: { n: 'X-ray', g: 'tac', idea: 'A piece attacks or defends through another piece on the same line.', look: 'Count the pieces lined up behind each other in an exchange, not just the first one.' },
+  trapped: { n: 'Trapped piece', g: 'tac', idea: 'A piece has no safe square left, so you attack it and win it.', look: 'Check every escape square of an enemy piece that has wandered off.' },
+  deflection: { n: 'Deflection', g: 'mid', idea: 'Force a defender away from its job, then take what it was guarding.', look: 'Ask what each enemy piece is defending, and how you can make it leave.' },
+  attraction: { n: 'Attraction', g: 'mid', idea: 'Sacrifice to drag the king or queen onto a bad square, then hit it there.', look: 'Is there a square where their king or queen would walk into a fork, a check or a mate?' },
+  intermezzo: { n: 'In-between move', g: 'mid', idea: 'Before you take back, play a stronger move first: a check or a bigger threat.', look: 'When a recapture feels automatic, stop and check for a forcing move first.' },
+  quiet: { n: 'Quiet move', g: 'mid', idea: 'The winning move is not a check or a capture. It sets up a threat they can\'t meet.', look: 'If no check or capture works, look for a calm move that adds an attacker or takes away an escape.' },
+  clearance: { n: 'Clearance and interference', g: 'mid', idea: 'Clear a square or line for your own piece, or block the line their defender uses.', look: 'Which of your pieces is in your own way? Which line holds their position together?' },
+  defender: { n: 'Remove the defender', g: 'mid', idea: 'Take or chase away the piece that guards something, then win what it guarded.', look: 'Find the one piece holding their position together and go after it.' },
+  sacrifice: { n: 'Sacrifice', g: 'mid', idea: 'Give up material on purpose to win more back, or to mate.', look: 'Calculate the forcing line to the end. Count what you get back, not what you give.' },
+  king: { n: 'King attack', g: 'att', idea: 'Open up the king with checks and captures near it.', look: 'Count attackers against defenders near the king. Checks first, then captures, then threats.' },
+  mating: { n: 'Mating net', g: 'att', idea: 'A forced mate in two to four moves.', look: 'List every check. Then every move that takes away the king\'s last square.' },
+  backrank: { n: 'Back-rank mate', g: 'att', idea: 'The king is stuck behind its own pawns, and a rook or queen mates on the back rank.', look: 'Is their back rank guarded? Can you remove or deflect its last defender?' },
+  defence: { n: 'Defence', g: 'att', idea: 'You are under attack. Find the only move that holds.', look: 'First ask what they threaten. Then look for checks, counter-threats and moves that cover everything.' },
+  hanging: { n: 'Loose pieces', g: 'bas', idea: 'A piece is left unguarded. Take it, or punish it.', look: 'Before every move, scan for pieces with no defender.' },
+};
+const PZ_GROUPS = [['mid', 'Intermediate ideas'], ['tac', 'Tactics'], ['att', 'Attack and defence'], ['bas', 'Basics']];
+const PZ_STRETCH = ['deflection', 'attraction', 'intermezzo', 'quiet', 'clearance', 'defender', 'xray', 'trapped', 'sacrifice', 'skewer', 'discovered'];
+const PZ_SET = 10, PZ_GAMES = 100;
+
+/* ---------- ratings: one overall puzzle rating plus one per theme ---------- */
+const pzr = {
+  get() { return pls.get('pzr', null); },
+  // Start near your game rating, on Lichess's puzzle scale (puzzle ratings run ~150 above game ratings).
+  start() {
+    const S = st.S, s = S && S.ratingSeries && S.ratingSeries.length ? S.ratingSeries[S.ratingSeries.length - 1].elo : 1500;
+    let li = s;
+    if (st.p && st.p.platform === 'chesscom') { const T = LI_CC; li = T[0][0] + (s - T[0][1]); for (let i = 1; i < T.length; i++) if (s >= T[i - 1][1]) li = T[i - 1][0] + (Math.min(s, T[i][1]) - T[i - 1][1]) * (T[i][0] - T[i - 1][0]) / (T[i][1] - T[i - 1][1]); }
+    return Math.round(Math.max(1200, Math.min(2300, li + 150)));
+  },
+  all() { let R = this.get(); if (!R) { R = { r: this.start(), n: 0, th: {} }; pls.set('pzr', R); } return R; },
+  of(k) { const R = this.all(), t = R.th[k]; return t ? t.r : R.r; },
+  // Elo with a K that starts high and settles, like Lichess's provisional ratings.
+  rate(k, pr, win) {
+    const R = this.all(), t = R.th[k] || (R.th[k] = { r: R.r, n: 0, ok: 0 });
+    const E = r => 1 / (1 + Math.pow(10, (pr - r) / 400)), K = n => Math.max(14, 48 - n * 1.6);
+    const d0 = Math.round(K(R.n) * ((win ? 1 : 0) - E(R.r))), d1 = Math.round(K(t.n) * ((win ? 1 : 0) - E(t.r)));
+    R.r = Math.max(600, R.r + d0); R.n++; t.r = Math.max(600, t.r + d1); t.n++; if (win) t.ok++;
+    pls.set('pzr', R);
+    return { d: d1, r: t.r, all: R.r, dAll: d0 };
+  },
+};
+
+/* ---------- packs ---------- */
+const pzPacks = {
+  mem: {},
+  load(k) {
+    if (this.mem[k]) return this.mem[k];
+    return (this.mem[k] = fetch(PZ_DIR + k + '.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(a => a.map(([id, fen, moves, rating, tags]) => ({ id, fen, moves: moves.split(' '), rating, tags: tags ? tags.split(' ') : [], k })))
+      .catch(e => { delete this.mem[k]; throw e; }));
+  },
+  seen(k) { return new Set((pls.get('pzseen', {})[k]) || []); },
+  markSeen(k, id) { const S = pls.get('pzseen', {}); (S[k] = S[k] || []).push(id); pls.set('pzseen', S); },
+  missed(k) { return (pls.get('pzmiss', {})[k]) || []; },
+  setMissed(k, id, on) { const M = pls.get('pzmiss', {}), a = M[k] || []; const i = a.indexOf(id); if (on && i < 0) a.push(id); if (!on && i >= 0) a.splice(i, 1); M[k] = a; pls.set('pzmiss', M); },
+  // A puzzle near your rating in this theme you haven't seen. Once a theme is used up, the ones you missed come back
+  // first, then the whole theme starts over.
+  async pick(k, avoid = new Set()) {
+    const all = await this.load(k), seen = this.seen(k), want = pzr.of(k) + Math.round(Math.random() * 150 - 50);
+    let pool = all.filter(p => !seen.has(p.id) && !avoid.has(p.id)), again = false;
+    if (!pool.length) {
+      const miss = new Set(this.missed(k)); pool = all.filter(p => miss.has(p.id) && !avoid.has(p.id)); again = true;
+      if (!pool.length) { const S = pls.get('pzseen', {}); S[k] = []; pls.set('pzseen', S); pool = all.filter(p => !avoid.has(p.id)); }
+    }
+    for (const w of [60, 120, 250, 5000]) {
+      const near = pool.filter(p => Math.abs(p.rating - want) <= w);
+      if (near.length >= (w < 5000 ? 3 : 1)) return { p: near[Math.floor(Math.random() * near.length)], again };
+    }
+    return { p: pool[0], again };
+  },
+};
+
+/* ---------- what you need: read your last 100 analysed games ---------- */
+let MOT = null;
+const loadMotifs = () => MOT || (MOT = import('./motifs.js').catch(e => { MOT = null; throw e; }));
+const pzScan = {
+  running: false, stopFlag: false, done: 0, total: 0,
+  data() { const d = pls.get('pzscan', null); return d && d.v === 2 ? d : { v: 2, g: {} }; },
+  games() {
+    return st.games.filter(g => st.evals[g.id] && C.userColor(g, st.user)).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, PZ_GAMES);
+  },
+  pending() { const D = this.data(); return this.games().filter(g => !D.g[g.id]); },
+  // The moments in one game worth a deeper look.
+  moments(g) {
+    const ev = st.evals[g.id], col = C.userColor(g, st.user), out = [], n = Math.min(g.moves.length, ev.length - 1);
+    const drop = i => g.moves[i].uci === ev[i].best ? 0 : Math.max(0, C.winPct(ev[i]) - (100 - C.winPct(ev[i + 1])));
+    for (let i = 1; i < n; i++) {
+      if (g.moves[i].color !== col || !ev[i] || !ev[i + 1] || !ev[i - 1]) continue;
+      if (C.phaseOf(g.fens[i], i) !== 'middlegame') continue;
+      const oppDrop = Math.max(0, C.winPct(ev[i - 1]) - (100 - C.winPct(ev[i]))), d = drop(i);
+      if (oppDrop >= 10 && C.winPct(ev[i]) >= 55 && (d < 5 || d >= 10)) out.push({ i, kind: 'ch', d });
+      if (d >= 15) out.push({ i, kind: 'al', d });
+    }
+    return out.slice(0, 12);
+  },
+  async run(onTick) {
+    if (this.running) return; this.running = true; this.stopFlag = false;
+    try {
+      const M = await loadMotifs(), E = await engX(), todo = this.pending();
+      this.total = todo.length; this.done = 0; onTick && onTick();
+      for (const g of todo) {
+        if (this.stopFlag) break;
+        const ev = st.evals[g.id], res = [];
+        for (const m of this.moments(g)) {
+          if (this.stopFlag) break;
+          const i = m.i, mv = g.moves[i];
+          if (m.kind === 'ch') {
+            const L = await E.lines(g.fens[i], { multipv: 1, depth: 14 }), pv = M.trimLine(g.fens[i], (L && L[0] && L[0].pv || []).slice(0, 10));
+            const gain = M.lineGain(g.fens[i], pv), took = g.moves[i - 1].captured ? g.moves[i - 1].to : null;
+            if (gain < 2) continue;
+            const found = mv.uci === pv[0] || m.d < 5;
+            res.push({ p: i, k: 'ch', ok: found ? 1 : 0, t: [...M.motifs(g.fens[i], pv, took)] });
+          } else {
+            const L = await E.lines(g.fens[i + 1], { multipv: 1, depth: 14 }), pv = M.trimLine(g.fens[i + 1], (L && L[0] && L[0].pv || []).slice(0, 10));
+            const gain = M.lineGain(g.fens[i + 1], pv);
+            const t = gain >= 2 ? [...M.motifs(g.fens[i + 1], pv, mv.captured ? mv.to : null)] : [];
+            // You needed to defend: they had a threat on the board, your best move wins nothing, and the game was still in the balance.
+            const wpB = C.winPct(ev[i]), held = M.threatened(g.fens[i]) && M.lineGain(g.fens[i], ev[i].pv || []) < 1 && wpB > 20 && wpB < 80;
+            if (held) t.push('defence');
+            if (t.length) res.push({ p: i, k: 'al', t });
+          }
+        }
+        if (this.stopFlag) break;
+        const D = this.data(); D.g[g.id] = res; pls.set('pzscan', D);
+        this.done++; onTick && onTick();
+      }
+    } catch (e) { console.warn('[puzzles] scan', e); }
+    this.running = false; onTick && onTick();
+  },
+  stop() { this.stopFlag = true; },
+  // Score each theme. Chances you missed count by rate (missing 4 of 5 is worse than 6 of 40);
+  // tactics you walked into count per game, weighted lower; a puzzle rating that lags your overall one adds a little.
+  rank() {
+    const D = this.data(), games = this.games().filter(g => D.g[g.id]), T = {};
+    for (const k in PZT) T[k] = { k, ch: 0, miss: 0, al: 0 };
+    for (const g of games) for (const r of D.g[g.id]) for (const t of r.t) {
+      const x = T[t]; if (!x) continue;
+      if (r.k === 'ch') { x.ch++; if (!r.ok) x.miss++; } else x.al++;
+    }
+    const R = pzr.get();
+    for (const k in T) {
+      const x = T[k], n = games.length || 1;
+      const rate = (x.miss + .5) / (x.ch + 1.5), conf = x.ch / (x.ch + 2), walk = Math.min(1, (x.al / n * 10) / 3);
+      x.rate = x.ch ? x.miss / x.ch : null;
+      x.score = .7 * rate * conf + .3 * walk;
+      const th = R && R.th[k];
+      if (th && th.n >= 8) x.score += Math.max(-.15, Math.min(.15, (R.r - th.r) / 800));
+      x.ev = x.ch + x.al;
+      if (k === 'hanging' && !(x.ev >= 5 && x.score >= .45)) x.score *= .3;   // basics only when your games really show it
+      if (x.ev < 2) x.score *= .4;
+    }
+    const list = Object.values(T).sort((a, b) => b.score - a.score);
+    return { games: games.length, list, totals: games.reduce((s, g) => { for (const r of D.g[g.id]) { if (r.k === 'ch') r.ok ? s.found++ : s.missed++; else s.walked++; } return s; }, { found: 0, missed: 0, walked: 0 }) };
+  },
+  // Focus, second and third, with a plain reason for each.
+  top() {
+    const R = this.rank(), out = [];
+    if (R.games >= 10) for (const x of R.list) { if (x.ev >= 2 && x.score > .12) out.push(x); if (out.length === 3) break; }
+    for (const k of ['deflection', 'intermezzo', 'quiet']) if (out.length < 3 && !out.some(x => x.k === k)) out.push({ k, starter: true });
+    return { R, top: out };
+  },
+};
+function pzWhy(x) {
+  if (x.starter) return 'A good next step at your level.';
+  const a = [];
+  if (x.ch) a.push(x.miss ? `You missed ${x.miss} of ${x.ch} chances in your games` : `You found all ${x.ch} in your games`);
+  if (x.al) a.push(`${a.length ? 'walked into' : 'You walked into'} ${x.al === 1 ? 'one' : x.al}${x.ch ? ' more' : ' in your games'}`);
+  if (x.k === 'defence' && x.al) return `${plural(x.al, 'time')} in your games you needed a defensive move and didn't find it.`;
+  return a.join(' and ') + '.';
+}
+
+/* ---------- the page ---------- */
+const tp = {
+  view: 'home', mode: null, cur: null, step: 0, tries: 0, rated: false, lock: false, set: null, sit: null, tok: 0, timer: 0, recent: new Set(),
+  init() {
+    this.board = new Board($('tp-bd'));
+    this.board.onMove = m => this.tryMove(m);
+    $('tp-home').addEventListener('click', e => {
+      const b = e.target.closest('[data-pz]'); if (b) return this.endless(b.dataset.pz);
+      if (e.target.closest('#tp-set')) return this.startSet();
+    });
+    $('tp-side').addEventListener('click', e => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      const k = b.dataset.k;
+      if (k === 'next') this.next();
+      else if (k === 'show') this.giveUp();
+      else if (k === 'home') this.home();
+      else if (k === 'again') this.startSet();
+      else if (k === 'retry') { const p = this.set && this.set.log[+b.dataset.i]; if (p) this.load(p.p, { practice: true }); }
+      else if (k === 'more') this.endless(b.dataset.th);
+      else if (k === 'summary') this.summary(false);
+    });
+    $('tp-back').onclick = () => this.home();
+  },
+  onShow() {
+    if (!st.p) { $('tp-home').innerHTML = '<div class="empty"><strong>Add a profile to start</strong></div>'; return; }
+    if (this.view === 'home') this.renderHome();
+    this.scan();
+  },
+  onHide() { pzScan.stop(); clearTimeout(this.timer); },
+  scan() {
+    if (pzScan.running || !pzScan.pending().length) return;
+    pzScan.run(() => { if (currentTab() === 'puzzles' && this.view === 'home') this.renderHome(); else if (!pzScan.running) trainHome(); });
+  },
+  // home: focus card, then every theme
+  renderHome() {
+    const el = $('tp-home'), { R, top } = pzScan.top(), Ra = pzr.all();
+    const f = top[0], s2 = top[1], s3 = top[2];
+    const tr = Ra.th, pend = pzScan.running ? pzScan.total - pzScan.done : pzScan.pending().length;
+    const scanLine = pzScan.running
+      ? `<div class="tpscan"><span>Reading your games for tactics · ${pzScan.done} of ${pzScan.total}</span><i><i style="width:${pzScan.total ? Math.round(100 * pzScan.done / pzScan.total) : 0}%"></i></i></div>`
+      : R.games ? `<p class="tpbasis">From your last ${plural(R.games, 'analysed game')}: ${R.totals.found} tactics found, ${R.totals.missed} missed, ${R.totals.walked} walked into.${pend ? ` ${plural(pend, 'game')} still to read.` : ''}</p>`
+      : `<p class="tpbasis">${st.games.length ? 'Your games are still being analysed. Until then, these are good themes for your level.' : 'Sync your games to get themes picked for you.'}</p>`;
+    const mini = (x, i) => `<li><span class="rk">${i + 2}</span><div class="wb"><b>${esc(PZT[x.k].n)}</b><span>${esc(pzWhy(x))}</span><a href="#puzzles" data-pz="${x.k}">Practise ${esc(PZT[x.k].n.toLowerCase())}</a></div></li>`;
+    const rk = {}; top.forEach((x, i) => { rk[x.k] = i; });
+    const tile = k => {
+      const t = PZT[k], r = tr[k];
+      return `<button type="button" class="tptile${rk[k] === 0 ? ' focus' : ''}" data-pz="${k}"><span class="tt"><b>${esc(t.n)}</b>${rk[k] != null ? `<em>${rk[k] === 0 ? 'Focus' : '#' + (rk[k] + 1)}</em>` : ''}</span><span class="ti">${esc(t.idea)}</span><span class="tf">${r ? `<span>${r.r}</span><span>${plural(r.n, 'solved', 'solved')}</span>` : '<span class="dimv">Not started</span>'}</span></button>`;
+    };
+    const html = `
+      <div class="card hero tphero">
+        <div class="hmain">
+          <div class="row"><span class="chip">Your focus</span><span class="grow"></span><span class="tprate" title="Your puzzle rating">${Ra.r}<small>puzzle rating</small></span></div>
+          <div class="theme">${esc(PZT[f.k].n)}</div>
+          <div class="sub">${esc(pzWhy(f))}</div>
+          <p class="tpidea">${esc(PZT[f.k].idea)}</p>
+          <button class="btn primary big" type="button" id="tp-set">Start a set of ${PZ_SET}</button>
+          <div class="tpmix">6 ${esc(PZT[f.k].n.toLowerCase())}, 2 ${esc(PZT[s2.k].n.toLowerCase())}, 2 new ideas to stretch you</div>
+          <a class="lnk tpone" href="#puzzles" data-pz="${f.k}">Or practise ${esc(PZT[f.k].n.toLowerCase())} with no limit</a>
+        </div>
+        <div class="tpnext"><h3>Also worth working on</h3><ol>${[s2, s3].map(mini).join('')}</ol>${scanLine}
+          <details class="tphow"><summary>How these are picked</summary><p>Kish reads your last ${PZ_GAMES} analysed games and finds two kinds of moments: a tactic you had and missed (or found), and a tactic you walked into. Each one is checked again with a deeper search, and the winning line is named the way Lichess names its puzzles. A theme ranks high when you miss it often compared to how often it came up. Your puzzle results count too: a theme where your rating stays low moves up.</p></details>
+        </div>
+      </div>
+      ${PZ_GROUPS.map(([g, name]) => `<section class="tpsec"><h2>${esc(name)}</h2><div class="tpgrid">${Object.keys(PZT).filter(k => PZT[k].g === g).map(tile).join('')}</div></section>`).join('')}
+      <p class="tpcredit">Puzzles from the <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noopener">Lichess puzzle database</a> (public domain).</p>`;
+    if (html !== el._html) el.innerHTML = el._html = html;
+  },
+  show(v) {
+    this.view = v;
+    $('tp-home').hidden = v !== 'home'; $('tp-play').hidden = v === 'home';
+    if (v !== 'home') requestAnimationFrame(fitBoards);
+    window.scrollTo(0, 0);
+  },
+  home() { clearTimeout(this.timer); this.tok++; this.mode = null; this.set = null; this.show('home'); this.renderHome(); },
+  // sets of ten: 6 focus, 2 second, 2 stretch (intermediate ideas you've done least)
+  startSet() {
+    const { top } = pzScan.top(), R = pzr.all(), f = top[0].k, s2 = top[1].k;
+    const str = PZ_STRETCH.filter(k => k !== f && k !== s2).map(k => [(R.th[k]?.n || 0) + Math.random() * 3, k]).sort((a, b) => a[0] - b[0]).map(x => x[1]).slice(0, 2);
+    const rest = [f, f, f, f, f, s2, s2, str[0], str[1]].sort(() => Math.random() - .5);
+    this.set = { q: [f, ...rest], i: 0, log: [], r0: R.r, th0: {} };
+    for (const k of new Set(this.set.q)) this.set.th0[k] = pzr.of(k);
+    this.mode = 'set'; this.sit = null; this.show('play'); this.next();
+  },
+  endless(k) { clearTimeout(this.timer); this.mode = 'endless'; this.set = null; this.sit = { k, ok: 0, miss: 0, streak: 0, r0: pzr.of(k) }; this.show('play'); this.next(); },
+  async next() {
+    clearTimeout(this.timer);
+    const tok = ++this.tok;
+    let k;
+    if (this.mode === 'set') { if (this.set.i >= this.set.q.length) return this.summary(); k = this.set.q[this.set.i]; }
+    else k = this.sit.k;
+    this.side('<p class="tpload">Loading puzzles…</p>');
+    let got;
+    try { got = await pzPacks.pick(k, this.recent); }
+    catch (e) { if (tok !== this.tok) return; return this.side(`<div class="tpcard"><b>Couldn't load the ${esc(PZT[k].n.toLowerCase())} puzzles</b><p>This theme downloads the first time you open it. Check your connection and try again.</p><div class="btns"><button class="btn primary" type="button" data-k="next">Try again</button><button class="btn quiet" type="button" data-k="home">Back to puzzles</button></div></div>`); }
+    if (tok !== this.tok) return;
+    this.recent.add(got.p.id); if (this.recent.size > 40) this.recent.delete(this.recent.values().next().value);
+    this.load(got.p, { again: got.again });
+  },
+  // A Lichess puzzle starts one move early: their move plays, then it's your turn.
+  load(p, o = {}) {
+    clearTimeout(this.timer);
+    this.cur = p; this.step = 0; this.tries = 0; this.rated = !!o.practice; this.practice = !!o.practice; this.lock = true; this.res = null; this.again = !!o.again;
+    const tok = ++this.tok, me = p.fen.split(' ')[1] === 'w' ? 'b' : 'w';
+    this.me = me;
+    this.board.set(p.fen, { orient: me, movable: false });
+    this.fen = p.fen;
+    this.drawSide();
+    this.timer = setTimeout(() => { if (tok === this.tok) { this.play(p.moves[0]); this.step = 1; this.lock = false; this.board.set(this.fen, { orient: me, movable: me, last: this.lastSq }); this.drawSide(); } }, 650);
+  },
+  play(u) {
+    const c = new Chess(this.fen), m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || undefined });
+    this.fen = c.fen(); this.lastSq = [m.from, m.to];
+    this.board.set(this.fen, { orient: this.me, movable: false, last: this.lastSq });
+    return m;
+  },
+  tryMove(mv) {
+    if (this.lock || !this.cur || this.res) return this.board.render();
+    const p = this.cur, want = p.moves[this.step], u = mv.from + mv.to + (mv.promotion || '');
+    const c = new Chess(this.fen); let m; try { m = c.move({ from: mv.from, to: mv.to, promotion: mv.promotion || 'q' }); } catch { m = null; }
+    if (!m) return this.board.render();
+    const right = u === want || (u.length === 4 && want.length === 5 && want.slice(0, 4) === u && want[4] === 'q') || c.isCheckmate();
+    if (right) {
+      this.play(m.from + m.to + (m.promotion || ''));
+      this.step++;
+      if (this.step >= p.moves.length || c.isCheckmate()) return this.finish(true);
+      this.lock = true; this.msg = { k: 'good', t: `${m.san} ✓ Keep going.` }; this.drawSide();
+      const tok = this.tok;
+      this.timer = setTimeout(() => { if (tok !== this.tok) return; this.play(p.moves[this.step]); this.step++; this.lock = false; this.board.set(this.fen, { orient: this.me, movable: this.me, last: this.lastSq }); this.drawSide(); }, 450);
+      return;
+    }
+    // wrong: it counts as a miss for your rating, you get one more try from the same spot
+    this.tries++;
+    if (!this.rated) { this.rated = true; this.delta = pzr.rate(p.k, p.rating, false); pzPacks.setMissed(p.k, p.id, true); }
+    snd.play('illegal');
+    if (this.tries >= 2) { this.msg = { k: 'bad', t: `${m.san} isn't it either.` }; return this.reveal(); }
+    this.msg = { k: 'bad', t: `${m.san} isn't it. One more try.` };
+    this.board.set(this.fen, { orient: this.me, movable: this.me, last: this.lastSq });
+    this.drawSide();
+  },
+  giveUp() {
+    if (!this.cur || this.res) return;
+    if (!this.rated) { this.rated = true; this.delta = pzr.rate(this.cur.k, this.cur.rating, false); pzPacks.setMissed(this.cur.k, this.cur.id, true); }
+    this.msg = null; this.reveal();
+  },
+  // play the rest of the solution out, one move at a time
+  reveal() {
+    this.lock = true; this.res = 'miss'; const p = this.cur, tok = this.tok;
+    this.after();
+    const stepOn = () => {
+      if (tok !== this.tok || this.step >= p.moves.length) { this.drawSide(); return; }
+      const u = p.moves[this.step]; this.play(u); this.step++;
+      this.board.arrow = null; this.board.render();
+      this.timer = setTimeout(stepOn, 900);
+    };
+    this.board.set(this.fen, { orient: this.me, movable: false, last: this.lastSq, arrow: [p.moves[this.step].slice(0, 2), p.moves[this.step].slice(2, 4)] });
+    this.drawSide();
+    this.timer = setTimeout(stepOn, 900);
+  },
+  finish(ok) {
+    this.lock = true; this.res = ok && !this.rated ? 'ok' : 'late';
+    if (!this.rated) { this.rated = true; this.delta = pzr.rate(this.cur.k, this.cur.rating, true); pzPacks.setMissed(this.cur.k, this.cur.id, false); }
+    this.msg = null; this.after(); this.drawSide();
+    this.board.set(this.fen, { orient: this.me, movable: false, last: this.lastSq });
+  },
+  // bookkeeping once a puzzle is over
+  after() {
+    const p = this.cur, first = this.res === 'ok';
+    if (this.practice) return;
+    pzPacks.markSeen(p.k, p.id);
+    if (this.mode === 'set') { this.set.log.push({ p, ok: first }); this.set.i++; }
+    else if (this.sit) { first ? (this.sit.ok++, this.sit.streak++) : (this.sit.miss++, this.sit.streak = 0); }
+  },
+  side(html) { $('tp-side').innerHTML = html; },
+  drawSide() {
+    const p = this.cur; if (!p) return;
+    const t = PZT[p.k], h = [];
+    $('tp-title').textContent = this.mode === 'set' ? 'Your set' : t.n;
+    // header: set progress, or the endless counters
+    if (this.mode === 'set' && !this.practice) {
+      const L = this.set.log, i = this.set.i - (this.res ? 1 : 0);
+      h.push(`<div class="tphd"><b>Set of ${PZ_SET}</b><span>${Math.min(this.set.i + (this.res ? 0 : 1), PZ_SET)} of ${PZ_SET}</span></div><div class="tpdots">${this.set.q.map((k, j) => `<i class="${j < L.length ? (L[j].ok ? 'ok' : 'no') : j === i ? 'cur' : ''}"></i>`).join('')}</div>`);
+    } else if (this.sit && !this.practice) {
+      const s = this.sit;
+      h.push(`<div class="tphd"><b>${esc(t.n)}</b><span>${pzr.of(p.k)}${s.ok + s.miss ? ` · ${pzr.of(p.k) - s.r0 >= 0 ? '+' : ''}${pzr.of(p.k) - s.r0} today` : ''}</span></div><div class="tpcount"><span class="ok">✓ ${s.ok}</span><span class="no">✕ ${s.miss}</span>${s.streak >= 3 ? `<span class="st">${s.streak} in a row</span>` : ''}</div>`);
+    } else if (this.practice) h.push(`<div class="tphd"><b>Try again</b><span>Not rated</span></div>`);
+    const side = this.me === 'w' ? 'White' : 'Black';
+    if (!this.res) {
+      h.push(`<div class="tpcard"><div class="who">${this.mode === 'set' ? esc(t.n) : 'Puzzle'} · ${p.rating}</div><div class="mv">${this.step === 0 ? 'Their move…' : `${side} to move`}</div>`);
+      h.push(this.msg ? `<p class="msg ${this.msg.k}">${esc(this.msg.t)}</p>` : `<p>${this.step === 0 ? 'Watch their move, then find the best reply.' : 'Find the best move.'}</p>`);
+      if (this.mode === 'set' || this.practice) h.push(`<p class="dim">${esc(t.look)}</p>`);
+      h.push(`<div class="btns"><button class="btn quiet sm" type="button" data-k="show"${this.step === 0 ? ' disabled' : ''}>Show answer</button></div></div>`);
+    } else {
+      const ok = this.res === 'ok', d = this.delta;
+      const also = [...new Set(p.tags.filter(x => LI_TO_KISH[x] !== p.k).map(x => LI_THEME_NAME[x]).filter(Boolean))].slice(0, 3);
+      const sol = pvSan(p.fen, p.moves, 30).slice(1);
+      h.push(`<div class="tpcard ${ok ? 'good' : 'bad'}"><div class="who">${esc(t.n)} · ${p.rating}</div><div class="mv">${ok ? 'Solved' : this.res === 'late' ? 'Solved on the second try' : 'Not this time'}</div>
+        ${this.msg ? `<p class="msg ${this.msg.k}">${esc(this.msg.t)}</p>` : ''}
+        ${d && !this.practice ? `<p class="tpdelta ${d.d >= 0 ? 'up' : 'down'}">${d.d >= 0 ? '+' : ''}${d.d} · ${esc(t.n)} ${d.r}</p>` : ''}
+        <div class="btns"><button class="btn primary" type="button" data-k="next">${this.mode === 'set' && this.set.i >= PZ_SET ? 'See how you did' : this.practice ? 'Back' : 'Next puzzle'}</button></div>
+        <div class="plan"><b>The idea</b><p>${esc(t.idea)}</p></div>
+        <p class="tpsol"><span class="dim">Solution</span> <span class="mono">${esc(sol.join(' '))}</span></p>
+        ${also.length ? `<p class="dim">Also in this one: ${esc(also.join(', '))}</p>` : ''}
+        <a class="lnk tplink" href="https://lichess.org/training/${esc(p.id)}" target="_blank" rel="noopener">Open on Lichess</a></div>`);
+      if (this.again) h.push('<p class="dim tpnote">You have seen every puzzle in this theme, so ones you missed are coming back.</p>');
+    }
+    this.side(h.join(''));
+    if (this.practice && this.res) { const b = $('tp-side').querySelector('[data-k="next"]'); if (b) b.dataset.k = this.mode === 'set' ? 'summary' : 'next'; }
+  },
+  summary(save = true) {
+    clearTimeout(this.timer); this.tok++; this.practice = false;
+    const S = this.set, R = pzr.all(), ok = S.log.filter(x => x.ok).length, d = R.r - S.r0;
+    const by = {}; for (const x of S.log) { const b = by[x.p.k] || (by[x.p.k] = { ok: 0, n: 0 }); b.n++; if (x.ok) b.ok++; }
+    this.cur = null;
+    this.board.set(S.log.length ? S.log[S.log.length - 1].p.fen : new Chess().fen(), { orient: this.me || 'w', movable: false, dim: true });
+    const misses = S.log.map((x, i) => [x, i]).filter(([x]) => !x.ok);
+    this.side(`<div class="tpcard tpsum"><div class="who">Set of ${PZ_SET} done</div><div class="mv">${ok} of ${S.log.length} solved</div>
+      <p class="tpdelta ${d >= 0 ? 'up' : 'down'}">Puzzle rating ${R.r} (${d >= 0 ? '+' : ''}${d})</p>
+      <ul class="tpby">${Object.entries(by).map(([k, b]) => { const dd = pzr.of(k) - S.th0[k]; return `<li><b>${esc(PZT[k].n)}</b><span>${b.ok}/${b.n}</span><span class="${dd >= 0 ? 'up' : 'down'}">${dd >= 0 ? '+' : ''}${dd}</span></li>`; }).join('')}</ul>
+      ${misses.length ? `<h3>Missed</h3><div class="tpmiss">${misses.map(([x, i]) => `<button type="button" class="btn quiet sm" data-k="retry" data-i="${i}">${esc(PZT[x.p.k].n)} · ${x.p.rating}</button>`).join('')}</div>` : ''}
+      <div class="btns"><button class="btn primary" type="button" data-k="again">Another set</button><button class="btn quiet" type="button" data-k="home">Back to puzzles</button></div></div>`);
+    if (save) pls.set('pzsets', [...pls.get('pzsets', []), { at: Date.now(), ok, n: S.log.length }].slice(-200));
+  },
+};
+// Names for Lichess's tags, for "also in this one".
+const LI_THEME_NAME = { fork: 'fork', pin: 'pin', skewer: 'skewer', discoveredAttack: 'discovered attack', discoveredCheck: 'discovered check', doubleCheck: 'double check',
+  deflection: 'deflection', attraction: 'attraction', intermezzo: 'in-between move', quietMove: 'quiet move', clearance: 'clearance', interference: 'interference',
+  capturingDefender: 'removing the defender', xRayAttack: 'x-ray', trappedPiece: 'trapped piece', sacrifice: 'sacrifice', kingsideAttack: 'kingside attack',
+  queensideAttack: 'queenside attack', exposedKing: 'exposed king', attackingF2F7: 'attack on f7', mateIn2: 'mate in 2', mateIn3: 'mate in 3', mateIn4: 'mate in 4',
+  backRankMate: 'back-rank mate', defensiveMove: 'defensive move', hangingPiece: 'loose piece', smotheredMate: 'smothered mate', promotion: 'promotion', advancedPawn: 'advanced pawn' };
+
+// One line for the Train home button: your focus once games are read, else your rating.
+function pzHomeLine() {
+  try { const { R, top } = pzScan.top(), r = pzr.get(); if (R.games >= 10 && top[0] && !top[0].starter) return 'Focus: ' + PZT[top[0].k].n; return r ? 'Rating ' + r.r : 'Start here'; }
+  catch (e) { return 'Start here'; }
+}
+// Lichess tag -> Kish theme (the same grouping the packs were cut with).
+const LI_TO_KISH = { fork: 'fork', pin: 'pin', skewer: 'skewer', discoveredAttack: 'discovered', discoveredCheck: 'discovered', doubleCheck: 'discovered', deflection: 'deflection',
+  attraction: 'attraction', intermezzo: 'intermezzo', quietMove: 'quiet', clearance: 'clearance', interference: 'clearance', capturingDefender: 'defender', xRayAttack: 'xray',
+  trappedPiece: 'trapped', sacrifice: 'sacrifice', kingsideAttack: 'king', queensideAttack: 'king', exposedKing: 'king', attackingF2F7: 'king', mateIn2: 'mating', mateIn3: 'mating',
+  mateIn4: 'mating', backRankMate: 'backrank', defensiveMove: 'defence', hangingPiece: 'hanging' };
+
 /* ---------- Weaknesses: ranking and tips (shown inside Train) ---------- */
 const LI = 'https://lichess.org';
 const CAT_HELP = {
@@ -4236,6 +4664,7 @@ function initImprove() {
 // Only significant, user-facing changes go here (new features or changes people will notice). Fixes and small
 // polish don't get an entry.
 const NEWS = [
+  { rel: '2026-12-13', imp: 10, ic: 'puzzle', t: 'Themed puzzles', s: 'New middlegame puzzles by theme, picked from what your games need.', go: ['puzzles'] },
   { rel: '2026-12-10b', imp: 9, ic: 'book', t: 'Opening lessons', s: 'London, Caro-Kann and more, taught move by move with a quiz.', go: ['openings'] },
   { rel: '2026-12-10', imp: 10, ic: 'book', t: 'Openings coach', s: 'Your repertoire from your own games, and a coach on the board.', go: ['openings'] },
   { rel: '2026-12-08d', imp: 6, ic: 'label', t: 'Brilliant means brilliant', s: 'Only for a piece sacrifice that wins the queen or mates.', go: ['history'] },
@@ -4266,6 +4695,7 @@ const NEWS_IC = {
   follow: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
   train: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>',
   rush: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+  puzzle: '<path d="M10 6V5a2 2 0 1 1 4 0v1h4v4h1a2 2 0 1 1 0 4h-1v4h-4v-1a2 2 0 1 0-4 0v1H6v-4h1a2 2 0 1 0 0-4H6V6z"/>',
   label: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
   book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/>',
   back: '<path d="M11 6l-6 6 6 6"/><path d="M5 12h9a5 5 0 0 1 5 5v1"/>',
@@ -4496,7 +4926,7 @@ async function deleteProfile(pid) {
 }
 
 /* ---------- tabs ---------- */
-const TABS = ['train', 'play', 'history', 'analyse', 'stats', 'settings', 'setup', 'openings'];
+const TABS = ['train', 'play', 'history', 'analyse', 'stats', 'settings', 'setup', 'openings', 'puzzles'];
 function currentTab() {
   let h = location.hash.replace('#', '');
   if (h === 'ghost') h = 'play';
@@ -4528,7 +4958,9 @@ function fitBoards() {
       const sideMin = tr.closest('#an-main, #op-board') ? 330 : SIDE_MIN;   // Analyse's and the coach's panels need room
       const beside = Math.min(byHeight, cw - sideMin - GAP), under = Math.min(byHeight, cw);
       // Keep the side panel beside the board unless that squeezes the board below ~440px.
-      stack = beside < 440 && under - beside > 80; size = stack ? under : beside;
+      // Puzzles need the result and Next button in view, so they keep the panel beside a smaller board for longer.
+      const minBeside = tr.closest('#tp-play') ? 340 : 440;
+      stack = beside < minBeside && under - beside > 80; size = stack ? under : beside;
     }
     size = Math.max(260, Math.min(size, 900));
     if (Math.abs((parseFloat(tr.style.getPropertyValue('--bw')) || 0) - size) > 2) tr.style.setProperty('--bw', size + 'px');
@@ -4549,12 +4981,13 @@ function showBoard(el) {
 function showTab() {
   const tab = currentTab();
   for (const t of TABS) $('view-' + t).classList.toggle('on', t === tab);
-  const navTab = tab === 'openings' ? 'train' : tab;   // the openings coach lives under Train
+  const navTab = tab === 'openings' || tab === 'puzzles' ? 'train' : tab;   // the openings coach and puzzles live under Train
   document.querySelectorAll('header.top [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === navTab));
   if (tab === 'setup') su.open();
   if (tab === 'settings') fillSettings();
   if (tab === 'analyse') an.onShow(); else an.onHide();
   if (tab === 'openings') op.onShow(); else op.onHide();
+  if (tab === 'puzzles') tp.onShow(); else tp.onHide();
   renderVisible();
   updateProgress();
 }
@@ -4583,9 +5016,9 @@ async function migrate() {
 
 /* ---------- boot ---------- */
 async function boot() {
-  window.kish = { st, ds, pz, dr, fol, gh, mai, snd, news, talk, hv, an, botGames, opv, op, les, rep, opSummary, opDraft, liEx, liAuth };   // handle for the browser console and tests
+  window.kish = { st, ds, pz, dr, fol, gh, mai, snd, news, talk, hv, an, botGames, opv, op, les, rep, opSummary, opDraft, liEx, liAuth, tp, pzScan, pzr, pzPacks };   // handle for the browser console and tests
   liAuth.finish();
-  initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); op.init(); initStats(); initImprove(); initSettings(); su.init(); news.init();
+  initHeader(); initTrain(); gh.init(); hv.init(); an.init(); ed.init(); fol.init(); op.init(); tp.init(); initStats(); initImprove(); initSettings(); su.init(); news.init();
   await idb.open();
   await migrate();
   st.profiles = ls.get('profiles', []);

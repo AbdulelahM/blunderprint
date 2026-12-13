@@ -609,6 +609,94 @@ button.rhint.tap { border: 1px dashed rgba(230,200,74,.5); background: none; cur
   #tr-home .trweak .wb a:hover { text-decoration: underline; }
   #tr-home .trweak .wb small { font-size: 12px; font-weight: 800; color: var(--dim); }
 }
+/* puzzles */
+#view-puzzles .ophead { margin-bottom: 12px; }
+#tp-home { max-width: 1000px; display: grid; gap: 18px; }
+.tphero { border: 2px solid #3f5b2a; padding: 16px; margin: 0; display: grid; gap: 18px; }
+.tphero .row { display: flex; align-items: center; gap: 8px; }
+.tphero .theme { font-size: 32px; font-weight: 900; margin: 12px 0 2px; line-height: 1.15; }
+.tphero .sub { color: #d6d4d0; font-weight: 700; font-size: 15px; line-height: 1.4; }
+.tpidea { margin: 10px 0 16px; color: var(--dim); font-weight: 700; font-size: 14px; line-height: 1.45; }
+.tphero .btn.big { width: 100%; font-size: 19px; padding: 14px; }
+.tpmix { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--dim); text-align: center; }
+.tpone { display: block; margin-top: 12px; text-align: center; text-decoration: none; }
+.tpone:hover { text-decoration: underline; }
+.tprate { display: grid; justify-items: end; font-size: 22px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.tprate small { font-size: 11.5px; font-weight: 800; color: var(--dim); margin-top: 3px; }
+.tpnext h3 { margin: 0 0 8px; font-size: 16px; font-weight: 900; color: var(--ink); text-transform: none; letter-spacing: 0; }
+.tpnext ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.tpnext li { display: flex; gap: 12px; padding: 10px; border-radius: 10px; background: var(--raise); }
+.tpnext .rk { width: 24px; height: 24px; border-radius: 50%; background: #4a4743; display: grid; place-items: center; font-weight: 900; font-size: 13px; flex: none; }
+.tpnext .wb { display: grid; gap: 3px; min-width: 0; }
+.tpnext .wb > span { font-size: 13px; color: #c9c6bf; line-height: 1.4; }
+.tpnext .wb a { font-size: 13px; font-weight: 800; color: var(--line); text-decoration: none; justify-self: start; }
+.tpnext .wb a:hover { text-decoration: underline; }
+.tpbasis { margin: 12px 2px 0; font-size: 13px; font-weight: 700; color: var(--dim); line-height: 1.45; }
+.tpscan { margin-top: 12px; display: grid; gap: 6px; font-size: 13px; font-weight: 800; color: #c9c6bf; }
+.tpscan > i { display: block; height: 5px; border-radius: 3px; background: var(--raise); overflow: hidden; }
+.tpscan > i > i { display: block; height: 100%; background: var(--line); transition: width .3s; }
+details.tphow { margin-top: 10px; }
+details.tphow summary { cursor: pointer; font-size: 13px; font-weight: 800; color: var(--line); list-style: none; }
+details.tphow summary::-webkit-details-marker { display: none; }
+details.tphow summary::after { content: ' ▸'; } details.tphow[open] summary::after { content: ' ▾'; }
+details.tphow p { margin: 8px 0 0; font-size: 13px; color: #c9c6bf; line-height: 1.5; }
+.tpsec h2 { margin: 0 0 10px; }
+.tpgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.tptile { display: grid; grid-template-rows: auto 1fr auto; gap: 6px; text-align: left; background: var(--panel); border: 2px solid transparent; border-radius: 12px; padding: 12px 14px; color: inherit; font: inherit; cursor: pointer; }
+.tptile:hover { background: #2f2d2a; }
+.tptile.focus { border-color: #3f5b2a; }
+.tptile .tt { display: flex; align-items: center; gap: 8px; }
+.tptile .tt b { font-size: 15.5px; flex: 1; }
+.tptile .tt em { font-style: normal; font-size: 11.5px; font-weight: 900; padding: 2px 8px; border-radius: 10px; background: var(--raise); color: #c9c6bf; }
+.tptile.focus .tt em { background: var(--line); color: #fff; }
+.tptile .ti { font-size: 13px; color: #c9c6bf; line-height: 1.4; }
+.tptile .tf { display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; color: var(--dim); font-variant-numeric: tabular-nums; }
+.tpcredit { margin: 0; font-size: 12px; color: var(--dim); }
+#tp-play .stage-row { grid-template-columns: minmax(0, 1fr); }
+#tp-play .trainer .side { align-content: start; }
+#tp-play .anophead .btn { flex: none; }
+.tpside { gap: 12px; }
+.tphd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.tphd b { font-size: 16px; } .tphd span { font-size: 13px; font-weight: 800; color: var(--dim); font-variant-numeric: tabular-nums; }
+.tpdots { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }
+.tpdots i { height: 8px; border-radius: 4px; background: var(--raise); }
+.tpdots i.ok { background: var(--line); } .tpdots i.no { background: var(--blunder); } .tpdots i.cur { background: #f3f2f0; }
+.tpcount { display: flex; gap: 14px; font-size: 14px; font-weight: 900; }
+.tpcount .ok { color: var(--good); } .tpcount .no { color: #ff9c90; } .tpcount .st { color: var(--inacc); }
+.tpcard { display: grid; gap: 10px; }
+.tpcard .who { font-size: 13px; font-weight: 800; color: var(--dim); }
+.tpcard .mv { font-size: 24px; font-weight: 900; line-height: 1.1; }
+.tpcard.good .mv { color: var(--good); } .tpcard.bad .mv { color: #ff9c90; }
+.tpcard p { margin: 0; color: #d6d4d0; line-height: 1.5; font-size: 15px; }
+.tpcard p.dim { color: var(--dim); font-size: 13.5px; }
+.tpcard .msg { font-weight: 800; } .tpcard .msg.good { color: var(--good); } .tpcard .msg.bad { color: #ff9c90; }
+.tpcard .plan { background: var(--raise); border-radius: 10px; padding: 10px 12px; }
+.tpcard .plan b { font-size: 13px; color: var(--dim); } .tpcard .plan p { margin-top: 2px; }
+.tpcard .btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tpcard .btns a.btn { text-decoration: none; }
+.tpdelta { font-weight: 900 !important; font-variant-numeric: tabular-nums; }
+.tpdelta.up, .tpby .up { color: var(--good) !important; } .tpdelta.down, .tpby .down { color: #ff9c90 !important; }
+.tpsol .mono { color: var(--ink); }
+.tpload { color: var(--dim); font-weight: 700; margin: 0; }
+.tpby { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.tpby li { display: grid; grid-template-columns: minmax(0, 1fr) auto 48px; gap: 10px; font-size: 14px; font-weight: 700; background: var(--raise); border-radius: 8px; padding: 7px 10px; font-variant-numeric: tabular-nums; }
+.tpby li span:last-child { text-align: right; font-weight: 900; }
+.tpsum h3 { margin: 4px 0 0; font-size: 14px; color: var(--ink); text-transform: none; letter-spacing: 0; }
+.tpmiss { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.tpmiss .btn { text-align: left; }
+.tpnote { margin: 0; font-size: 13px; }
+.tplink { font-size: 13px; text-decoration: none; justify-self: start; }
+.tpcard .btns .btn.primary { min-width: 150px; }
+@media (min-width: 900px) {
+  .tphero { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; padding: 20px; }
+  .tphero .theme { font-size: 38px; }
+}
+@media (max-width: 760px) {
+  #view-puzzles .ophead .back { display: none; }
+  .tpgrid { grid-template-columns: 1fr 1fr; }
+  .tptile .ti { display: none; }
+  .tptile { padding: 10px 12px; }
+}
 .anophead { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; min-height: 22px; }
 .anophead .caps { margin-left: auto; }
 #an-caps-bot { margin-left: auto; }
@@ -1288,6 +1376,21 @@ footer { margin-top: 30px; font-size: 12px; color: var(--dim); border-top: 1px s
             <div class="anlines" id="op-elines"></div>
           </div>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ PUZZLES ============ -->
+  <section class="view" id="view-puzzles">
+    <div class="ophead"><a class="btn quiet back" href="#train">‹ Train</a><h1>Puzzles</h1></div>
+    <div id="tp-home"></div>
+    <div id="tp-play" hidden>
+      <div class="trainer">
+        <div class="boardcol">
+          <div class="anophead"><button class="btn quiet sm" type="button" id="tp-back">‹ All themes</button><div class="anopen" id="tp-title"></div></div>
+          <div class="stage-row"><div id="tp-bd"></div></div>
+        </div>
+        <div class="side"><div class="anpanel tpside" id="tp-side" aria-live="polite"></div></div>
       </div>
     </div>
   </section>

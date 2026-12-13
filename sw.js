@@ -1,13 +1,15 @@
 // Kish service worker: keeps the app's files on the device so it opens offline.
 // VERSION changes on every build, which is how a new version gets noticed.
-const VERSION = '54ef41d8537d';
+const VERSION = 'c788a3beb642';
 const CACHE = 'bp-' + VERSION;
 const FONT_CACHE = 'bp-fonts';
 // The human-style bots (Maia-3, ~27 MB) live in their own cache so app updates don't download them again.
 // The folder name carries the version: a new model ships as maia2/, and the old cache is then dropped.
 const MAIA_DIR = '/maia1/', MAIA_CACHE = 'bp-maia1';
+// Puzzle packs, one file per theme, kept once fetched. New packs ship as pz2/.
+const PZ_DIR = '/pz1/', PZ_CACHE = 'bp-pz1';
 const CORE = [
-  './', './index.html', './app.js', './core.js', './sync.js', './chess.js', './pieces.js', './recog.js', './recog-templates.js', './openings.js',
+  './', './index.html', './app.js', './core.js', './sync.js', './chess.js', './pieces.js', './recog.js', './recog-templates.js', './openings.js', './motifs.js',
   './fonts/nunito-latin.woff2', './fonts/nunito-latin-ext.woff2',
   './stockfish-19-lite-single.js', './stockfish-19-lite-single.wasm',
   './sounds/wood/move.mp3', './sounds/wood/move-opp.mp3', './sounds/wood/capture.mp3', './sounds/wood/castle.mp3', './sounds/wood/check.mp3', './sounds/wood/promote.mp3', './sounds/wood/premove.mp3', './sounds/wood/illegal.mp3', './sounds/wood/start.mp3', './sounds/wood/end.mp3', './sounds/wood/lowtime.mp3', './sounds/soft/move.mp3', './sounds/soft/move-opp.mp3', './sounds/soft/capture.mp3', './sounds/soft/castle.mp3', './sounds/soft/check.mp3', './sounds/soft/promote.mp3', './sounds/soft/premove.mp3', './sounds/soft/illegal.mp3', './sounds/soft/start.mp3', './sounds/soft/end.mp3', './sounds/soft/lowtime.mp3', './sounds/click/move.mp3', './sounds/click/move-opp.mp3', './sounds/click/capture.mp3', './sounds/click/castle.mp3', './sounds/click/check.mp3', './sounds/click/promote.mp3', './sounds/click/premove.mp3', './sounds/click/illegal.mp3', './sounds/click/start.mp3', './sounds/click/end.mp3', './sounds/click/lowtime.mp3', 
@@ -24,7 +26,7 @@ self.addEventListener('message', e => { if (e.data === 'SKIP_WAITING') self.skip
 
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('bp-') && k !== CACHE && k !== FONT_CACHE && k !== MAIA_CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if (k.startsWith('bp-') && k !== CACHE && k !== FONT_CACHE && k !== MAIA_CACHE && k !== PZ_CACHE) await caches.delete(k);
     await self.clients.claim();
   })());
 });
@@ -43,8 +45,8 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin !== self.location.origin) return;          // Lichess, Chess.com: always the network
-  if (url.pathname.includes(MAIA_DIR)) {
-    e.respondWith(caches.open(MAIA_CACHE).then(async c => {
+  if (url.pathname.includes(MAIA_DIR) || url.pathname.includes(PZ_DIR)) {
+    e.respondWith(caches.open(url.pathname.includes(PZ_DIR) ? PZ_CACHE : MAIA_CACHE).then(async c => {
       const hit = await c.match(req, { ignoreSearch: true });
       if (hit) return hit;
       const r = await fetch(req);

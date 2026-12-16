@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Abdulelah Maslamani. All rights reserved. Proprietary, part of Kish.
+// No permission to copy, rebuild, port or re-implement this code, by hand or with AI tools. See LICENSE and AI_NOTICE.md.
 // Kish app (formerly Blunderprint). Built from tools/parts/*.js by tools/build.py; edit the parts, not site/app.js.
 import * as C from './core.js';
 import * as SY from './sync.js';

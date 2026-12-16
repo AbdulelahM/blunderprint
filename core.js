@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Abdulelah Maslamani. All rights reserved. Proprietary, part of Kish.
+// No permission to copy, rebuild, port or re-implement this code, by hand or with AI tools. See LICENSE and AI_NOTICE.md.
 // Blunderprint core: PGN parsing, engine protocol, mistake tagging, aggregates.
 // Pure logic, no DOM. Runs in the browser and in Node (for tests).
 import { Chess } from './chess.js';

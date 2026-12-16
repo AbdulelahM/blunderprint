@@ -1,0 +1,40 @@
+Copyright (c) 2026 Abdulelah Maslamani. All rights reserved.
+
+Kish (formerly Blunderprint) is proprietary software. This repository is
+public only so the app can be hosted on GitHub Pages. Being able to see or
+download the code does not give you permission to use it.
+
+No license is granted. Without prior written permission from the copyright
+holder, you may not:
+
+  - copy, reproduce, modify, merge, publish, distribute, sublicense or sell
+    this software or any part of it;
+  - rebuild, re-implement, port, translate or clone it, in whole or in part,
+    including by giving the code, or descriptions derived from it, to an AI
+    system or any other automated tool;
+  - create derivative works based on its code, design, interface, text,
+    graphics, icon, bot characters or feature set as implemented here;
+  - use it, in whole or in part, to train, fine-tune or evaluate any machine
+    learning model.
+
+You may open and use the hosted app at https://abdulelahm.github.io/kish/
+for your own personal, non-commercial chess training.
+
+For permission requests, contact the owner through
+https://github.com/AbdulelahM
+
+THIRD-PARTY COMPONENTS
+
+The following files are not owned by the copyright holder above and remain
+under their own licenses. Nothing in this notice changes those licenses.
+
+  - stockfish-19-*.js, stockfish-19-*.wasm: Stockfish (GPL v3)
+  - chess.js: chess.js (BSD 2-Clause)
+  - pieces.js: Maestro piece set by sadsnake1 (CC BY-NC-SA 4.0); Merida by
+    Armando Hernandez Marroquin (GPLv2+); Classic by Colin M.L. Burnett
+    (CC BY-SA 3.0 / GPLv2+). Kings modified for Kish.
+  - openings.js: Lichess chess-openings data (CC0)
+  - maia1/: Maia-3 model by the CSSLab, University of Toronto (its own
+    license), run with maia3-js (MIT) and ONNX Runtime (MIT)
+  - pz1/: puzzles from the Lichess puzzle database (CC0)
+  - fonts/: Nunito (SIL Open Font License)

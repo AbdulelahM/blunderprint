@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Abdulelah Maslamani. All rights reserved. Proprietary, part of Kish.
+// No permission to copy, rebuild, port or re-implement this code, by hand or with AI tools. See LICENSE and AI_NOTICE.md.
 // Kish service worker: keeps the app's files on the device so it opens offline.
 // VERSION changes on every build, which is how a new version gets noticed.
 const VERSION = 'c788a3beb642';

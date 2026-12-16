@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Abdulelah Maslamani. All rights reserved. Proprietary, part of Kish.
+// No permission to copy, rebuild, port or re-implement this code, by hand or with AI tools. See LICENSE and AI_NOTICE.md.
 // Blunderprint sync: pulls a player's public games from Lichess or Chess.com as PGN text.
 // Only bullet, blitz and rapid standard chess. No keys needed for either site.
 

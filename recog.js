@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Abdulelah Maslamani. All rights reserved. Proprietary, part of Kish.
+// No permission to copy, rebuild, port or re-implement this code, by hand or with AI tools. See LICENSE and AI_NOTICE.md.
 // Kish screenshot reader: finds a chessboard in a picture and works out the position, all on this device.
 // 1) find the 8x8 grid from where brightness changes, 2) look at each square for a piece,
 // 3) compare the piece's outline with reference outlines from several piece sets, 4) sanity-check.

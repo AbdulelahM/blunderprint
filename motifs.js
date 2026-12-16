@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Abdulelah Maslamani. All rights reserved. Proprietary, part of Kish.
-// No permission to copy, rebuild, port or re-implement this code, by hand or with AI tools. See LICENSE and AI_NOTICE.md.
+// No permission to copy, rebuild, port or re-implement this code, by hand or with AI tools. See LICENSE.
 // Kish motifs: names the tactic in a winning line (fork, pin, deflection, ...).
 // Pure logic, no DOM, so it runs in the browser and in Node (tests check it against Lichess's own puzzle tags).
 // It works like Lichess's puzzle tagger: simple patterns over the moves, not perfect, good enough to spot trends.
